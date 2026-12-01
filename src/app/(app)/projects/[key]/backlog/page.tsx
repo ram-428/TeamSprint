@@ -219,7 +219,7 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
         )}
       </AnimatePresence>
       {!loading && all.length === 0 &&<Card className="mt-4"><EmptyState title="No issues yet" text="Create issues and drag them into sprints." /></Card>}
-      <StartSprint sprint={startFor} onClose={() => setStartFor(null)} projectKey={key} count={startFor ? (secs[startFor._id] || []).length : 0} onDone={() => { reloadSprints(); mutate(); }} />
+      <StartSprint sprint={startFor} onClose={() => setStartFor(null)} count={startFor ? (secs[startFor._id] || []).length : 0} onDone={() => { reloadSprints(); mutate(); }} />
       <ConfirmDialog open={!!delFor} onClose={() => setDelFor(null)} danger title="Delete sprint?" confirmLabel="Delete" message="Issues in this sprint move back to the backlog." onConfirm={async () => { try { await api(`/api/sprints/${delFor._id}`, { method: 'PATCH', body: { action: 'delete' } }); setDelFor(null); reloadSprints(); mutate(); } catch (e) { toast.error(errMsg(e)); } }} />
       <IssueDrawer issueKey={selected} onClose={() => setSel(null)} />
       <CreateIssueModal open={!!create} onClose={() => setCreate(null)} projectKey={key} onCreated={() => mutate()} />
@@ -227,22 +227,57 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
   );
 }
 
-function StartSprint({ sprint, onClose, count, projectKey, onDone }: { sprint: any; onClose: () => void; count: number; projectKey: string; onDone: () => void }) {
-  const [name, setName] = useState(''); const [goal, setGoal] = useState(''); const [weeks, setWeeks] = useState(2); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  useEffect(() => { if (sprint) { setName(sprint.name); setGoal(sprint.goal || ''); setErr(''); } }, [sprint]);
+function dateInputValue(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function StartSprint({ sprint, onClose, count, onDone }: { sprint: any; onClose: () => void; count: number; onDone: () => void }) {
+  const [name, setName] = useState('');
+  const [goal, setGoal] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!sprint) return;
+    const today = new Date();
+    const defaultEnd = new Date(today);
+    defaultEnd.setDate(today.getDate() + 13);
+    setName(sprint.name);
+    setGoal(sprint.goal || '');
+    setStartDate(dateInputValue(today));
+    setEndDate(dateInputValue(defaultEnd));
+    setErr('');
+  }, [sprint]);
   async function go() {
     setBusy(true); setErr('');
-    try { const start = new Date(); const end = new Date(+start + weeks * 7 * 864e5); await api(`/api/sprints/${sprint._id}`, { method: 'PATCH', body: { action: 'start', name, goal, startDate: start.toISOString(), endDate: end.toISOString() } }); invalidate('/api/'); toast.success(`${name} started 🚀`); onClose(); onDone(); }
-    catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try {
+      const start = new Date(`${startDate}T00:00:00`);
+      const end = new Date(`${endDate}T23:59:59.999`);
+      await api(`/api/sprints/${sprint._id}`, {
+        method: 'PATCH',
+        body: { action: 'start', name, goal, startDate: start.toISOString(), endDate: end.toISOString() },
+      });
+      invalidate('/api/');
+      toast.success(`${name} started 🚀`);
+      onClose();
+      onDone();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   }
-  void projectKey;
   return (
-    <Modal open={!!sprint} onClose={onClose} title="Start sprint" width={500} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{busy && <Spinner />}Start</button></>}>
-      <p className="mb-4 text-muted">{count} issues will be included in this sprint.</p>
-      <div className="space-y-4">{err && <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}</div>}
+    <Modal open={!!sprint} onClose={onClose} title="Start sprint" width={500} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" type="submit" form="start-sprint-form" disabled={busy}>{busy && <Spinner />}Start</button></>}>
+      <form id="start-sprint-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) void go(); }}>
+        <p className="text-muted">{count} issues will be included in this sprint.</p>
+        {err && <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}</div>}
         <Field label="Sprint name"><input placeholder="e.g. ACME Sprint 7" className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Sprint name" /></Field>
-        <Field label="Duration"><div className="flex gap-2">{[1, 2, 3, 4].map((w) => <button key={w} onClick={() => setWeeks(w)} className={clsx('btn flex-1', weeks === w && '!border-[var(--accent)] !bg-[var(--accent-soft)]')}>{w} week{w > 1 && 's'}</button>)}</div></Field>
-        <Field label="Sprint goal"><textarea className="input" rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What do we want to achieve?" aria-label="Sprint goal" /></Field></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Start date"><input type="date" className="input" value={startDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Start date" required /></Field>
+          <Field label="End date"><input type="date" className="input" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} aria-label="End date" required /></Field>
+        </div>
+        <Field label="Sprint goal"><textarea className="input" rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What do we want to achieve?" aria-label="Sprint goal" /></Field>
+      </form>
     </Modal>
   );
 }
