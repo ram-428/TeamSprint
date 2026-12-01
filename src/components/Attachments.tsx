@@ -49,7 +49,7 @@ export function AttachmentPicker({ files, onUploaded, onRemove, disabled, max = 
 
   async function handle(list: FileList | File[] | null) {
     const arr = Array.from(list || []); if (!arr.length || disabled) return;
-    if (arr.length > room) { toast.error(`You can attach up to ${max} files per issue`); arr.length = Math.max(0, room); }
+    if (arr.length > room) { toast.error(`You can attach up to ${max} files here`); arr.length = Math.max(0, room); }
     const rows = arr.map((f) => ({ tmp: crypto.randomUUID(), f }));
     setPending((p) => [...p, ...rows.map((r) => ({ tmp: r.tmp, name: r.f.name, size: r.f.size, pct: 0 }))]);
     const done: Attachment[] = [];
@@ -65,15 +65,29 @@ export function AttachmentPicker({ files, onUploaded, onRemove, disabled, max = 
   return (
     <div className="space-y-3">
       <div onDragOver={(e) => { e.preventDefault(); if (!disabled) setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); handle(e.dataTransfer.files); }}
-        className={clsx('rounded-2xl border-2 border-dashed text-center transition-colors', compact ? 'px-4 py-4' : 'px-4 py-6', over ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)] bg-[var(--surface)]', disabled && 'opacity-60')}>
-        <UploadCloud size={compact ? 22 : 28} className="mx-auto text-accent2" />
-        <p className="mt-1.5 text-[13.5px] font-medium">Drag &amp; drop files here, or choose</p>
-        <div className="mt-3 flex flex-wrap justify-center gap-2">
-          <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('image')}><ImageIcon size={14} /> Photo</button>
-          <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('video')}><Film size={14} /> Video</button>
-          <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('document')}><FileText size={14} /> Document</button>
-        </div>
-        <p className="mt-2.5 text-[11.5px] text-faint">Photos &amp; documents up to 10 MB · Videos up to 50 MB · max {max} files</p>
+        className={clsx('border-dashed transition-colors', compact ? 'flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2' : 'rounded-2xl border-2 px-4 py-6 text-center', over ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)] bg-[var(--surface)]', disabled && 'opacity-60')}>
+        {compact ? (
+          <>
+            <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-muted"><UploadCloud size={16} className="shrink-0 text-accent2" /> Drop files or</span>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('image')}><ImageIcon size={13} /> Photo</button>
+              <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('video')}><Film size={13} /> Video</button>
+              <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('document')}><FileText size={13} /> Document</button>
+            </div>
+            <span className="ml-auto text-[11px] text-faint" title={`Photos & documents up to 10 MB · Videos up to 50 MB · max ${max} files`}>10 MB · video 50 MB · max {max}</span>
+          </>
+        ) : (
+          <>
+            <UploadCloud size={28} className="mx-auto text-accent2" />
+            <p className="mt-1.5 text-[13.5px] font-medium">Drag &amp; drop files here, or choose</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('image')}><ImageIcon size={14} /> Photo</button>
+              <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('video')}><Film size={14} /> Video</button>
+              <button type="button" className="btn btn-sm" disabled={disabled || room <= 0} onClick={() => pick('document')}><FileText size={14} /> Document</button>
+            </div>
+            <p className="mt-2.5 text-[11.5px] text-faint">Photos &amp; documents up to 10 MB · Videos up to 50 MB · max {max} files</p>
+          </>
+        )}
         {(['image', 'video', 'document'] as const).map((k) => <input key={k} ref={refs[k]} type="file" multiple hidden accept={accept[k]} aria-label={`Upload ${k}`} onChange={(e) => { handle(e.target.files); e.target.value = ''; }} />)}
       </div>
 
@@ -114,27 +128,49 @@ function Thumb({ a, size }: { a: Attachment; size: number }) {
 }
 
 /* ───────── gallery shown on the issue page ───────── */
-export function AttachmentGallery({ items, canDelete, onDelete }: { items: Attachment[]; canDelete?: boolean; onDelete?: (a: Attachment) => void }) {
+export function AttachmentGallery({ items, canDelete, onDelete, compact }: { items: Attachment[]; canDelete?: boolean; onDelete?: (a: Attachment) => void; compact?: boolean }) {
   const [view, setView] = useState<Attachment | null>(null);
   const media = items.filter((a) => a.kind !== 'document'); const docs = items.filter((a) => a.kind === 'document');
   return (
-    <div className="space-y-3">
-      {media.length > 0 && (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+    <div className={compact ? 'space-y-2' : 'space-y-3'}>
+      {/* compact (comments): small thumbnail tiles in one wrapping row */}
+      {compact && media.length > 0 && (
+        <div className="flex flex-wrap gap-2">
           {media.map((a) => (
-            <div key={a.id} className="group relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-2)]">
-              <button type="button" className="relative block aspect-[4/3] w-full" onClick={() => setView(a)} aria-label={`Open ${a.name}`}>
+            <button key={a.id} type="button" title={a.name} aria-label={`Open ${a.name}`} onClick={() => setView(a)}
+              className="group relative h-16 w-24 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={thumbUrl(a, 192)} alt={a.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+              {a.kind === 'video' && <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={16} fill="currentColor" /></span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {compact && docs.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {docs.map((a) => (
+            <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" title={`${a.name} · ${fmtBytes(a.bytes)}`}
+              className="flex max-w-[220px] items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1 pl-1 pr-2.5 text-[12.5px] hover:bg-[var(--surface-2)]">
+              <Thumb a={a} size={26} /><span className="truncate">{a.name}</span>
+            </a>
+          ))}
+        </div>
+      )}
+      {!compact && media.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {media.map((a) => (
+            <div key={a.id} className="group relative h-16 w-24 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
+              <button type="button" title={a.name} className="relative block h-full w-full" onClick={() => setView(a)} aria-label={`Open ${a.name}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={thumbUrl(a, 480)} alt={a.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                {a.kind === 'video' && <span className="absolute inset-0 flex items-center justify-center bg-black/25"><span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-black shadow-lg"><Play size={18} fill="currentColor" /></span></span>}
+                <img src={thumbUrl(a, 192)} alt={a.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                {a.kind === 'video' && <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={16} fill="currentColor" /></span>}
               </button>
-              <div className="flex items-center gap-1 px-2.5 py-1.5"><span className="min-w-0 flex-1 truncate text-xs text-muted" title={a.name}>{a.name}</span>
-                {canDelete && <button type="button" aria-label={`Delete ${a.name}`} className="rounded p-1 text-faint hover:text-danger" onClick={() => onDelete?.(a)}><Trash2 size={13} /></button>}</div>
+              {canDelete && <button type="button" aria-label={`Delete ${a.name}`} title="Delete" className="absolute right-1 top-1 rounded-md bg-black/55 p-1 text-white opacity-0 transition-opacity hover:bg-danger focus:opacity-100 group-hover:opacity-100" onClick={() => onDelete?.(a)}><Trash2 size={12} /></button>}
             </div>
           ))}
         </div>
       )}
-      {docs.length > 0 && (
+      {!compact && docs.length > 0 && (
         <ul className="space-y-2">
           {docs.map((a) => (
             <li key={a.id} className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
