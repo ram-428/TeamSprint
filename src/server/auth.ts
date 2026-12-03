@@ -1,8 +1,11 @@
 import { SignJWT, jwtVerify } from 'jose';
+import { randomInt } from 'node:crypto';
 import { cookies } from 'next/headers';
+import type { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { connectDB } from './db';
 import { User, Org } from './models';
+import { OBJECT_ID } from '../lib/text';
 
 const secret = () => new TextEncoder().encode(process.env.JWT_SECRET || 'dev-secret-change-me-in-production-32ch');
 export const COOKIE = 'orbit_session';
@@ -21,6 +24,21 @@ export async function verifySession(token: string): Promise<Session | null> {
   } catch {
     return null;
   }
+}
+
+/** Options for every login cookie: not readable by scripts, and https-only in production. */
+export const cookieOptions = (maxAge = 7 * 86400) => ({ httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge });
+
+/** Signs in `u` on this response. `impersonatedBy` makes it a short (2 hour) super admin session. */
+export async function setSessionCookie(res: NextResponse, u: { _id: unknown; tokenVersion?: number }, impersonatedBy?: string) {
+  const s: Session = { uid: String(u._id), tv: u.tokenVersion || 0, ...(impersonatedBy ? { imp: impersonatedBy } : {}) };
+  res.cookies.set(COOKIE, await signSession(s, impersonatedBy ? '2h' : '7d'), cookieOptions(impersonatedBy ? 7200 : undefined));
+}
+
+/** One-time password, e.g. Welcome-x7k2pq1A. */
+export function temporaryPassword(prefix = 'Welcome-', suffix = '1A') {
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  return prefix + Array.from({ length: 6 }, () => abc[randomInt(abc.length)]).join('') + suffix;
 }
 
 export const hash = (pw: string) => bcrypt.hash(pw, 10);
@@ -58,7 +76,7 @@ export async function getUser(): Promise<AuthUser | null> {
   };
   if (u.platformRole === 'super_admin') {
     res.homeOrgId = res.orgId;
-    if (/^[a-f0-9]{24}$/i.test(oc) && oc !== res.orgId && (await Org.exists({ _id: oc }))) { res.orgId = oc; res.role = 'org_admin'; res.actingOrg = true; }
+    if (OBJECT_ID.test(oc) && oc !== res.orgId && (await Org.exists({ _id: oc }))) { res.orgId = oc; res.role = 'org_admin'; res.actingOrg = true; }
   }
   userCache.set(ck, { at: Date.now(), u: res });
   if (userCache.size > 500) userCache.clear();

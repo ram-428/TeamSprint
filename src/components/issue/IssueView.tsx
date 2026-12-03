@@ -12,8 +12,8 @@ import { useMe } from '../UserContext';
 import { AttachmentGallery, AttachmentPicker } from '../Attachments';
 import { MAX_PER_COMMENT, type Attachment } from '@/lib/attachments';
 import { TeamPicker, TeamIcon } from '../TeamPicker';
+import { PRIORITY_OPTIONS } from '@/lib/priorities';
 
-const PRIOS = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
 
 export function IssueView({ issueKey, onClose, embedded }: { issueKey: string; onClose?: () => void; embedded?: boolean }) {
   const me = useMe(); const router = useRouter();
@@ -48,7 +48,7 @@ export function IssueView({ issueKey, onClose, embedded }: { issueKey: string; o
     {canEdit && issue.assigneeId !== me.id && <button className="mt-1 text-xs font-semibold text-accent2 hover:underline" onClick={() => patch({ assigneeId: me.id }, 'Assigned to you')}>Assign to me</button>}
   </>;
   const reporterField = <div className="flex h-9 items-center gap-2"><Avatar user={issue.reporter} size={24} /><span className="truncate">{issue.reporter?.name || '—'}</span></div>;
-  const priorityField = canEdit ? <Select aria-label="Priority" className="!h-9" value={issue.priority} onChange={(v) => patch({ priority: v })} options={PRIOS.map((p) => ({ value: p, label: p }))} /> : <PriorityIcon priority={issue.priority} withLabel />;
+  const priorityField = canEdit ? <Select aria-label="Priority" className="!h-9" value={issue.priority} onChange={(v) => patch({ priority: v })} options={PRIORITY_OPTIONS} /> : <PriorityIcon priority={issue.priority} withLabel />;
   const typeName = (k: string) => masters?.types.find((t) => t.key === k)?.name ?? k[0].toUpperCase() + k.slice(1);
   const typeOptions = (() => { const o = (masters?.types || []).filter((t) => t.key !== 'subtask').map((t) => ({ value: t.key, label: t.name })); return o.some((x) => x.value === issue.type) ? o : [{ value: issue.type, label: typeName(issue.type) }, ...o]; })();
   const typeField = canEdit && issue.type !== 'subtask' ? <Select aria-label="Type" className="!h-9" value={issue.type} onChange={(v) => patch({ type: v })} options={typeOptions} /> : <span>{typeName(issue.type)}</span>;

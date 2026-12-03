@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { NextResponse } from 'next/server';
 import { route, forbidden, AppError, audit } from '@/server/api';
 import { User } from '@/server/models';
-import { signSession, COOKIE } from '@/server/auth';
+import { setSessionCookie } from '@/server/auth';
 
 export const POST = route(async (req, { user }) => {
   if (user.platformRole !== 'super_admin' || user.impersonatedBy) throw forbidden();
@@ -13,7 +13,7 @@ export const POST = route(async (req, { user }) => {
   await audit(user, 'platform.impersonate_start', t.email, { reason: b.reason });
   const res = NextResponse.json({ ok: true, data: { done: true } });
   // short-lived impersonation session; `imp` carries the real super admin id for the exit path + audit trail
-  res.cookies.set(COOKIE, await signSession({ uid: String(t._id), tv: t.tokenVersion || 0, imp: user.id }, '2h'), { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 7200 });
+  await setSessionCookie(res, t, user.id);
   return res;
 });
 
@@ -22,6 +22,6 @@ export const DELETE = route(async (_req, { user }) => {
   const sa = await User.findById(user.impersonatedBy);
   await audit(user, 'platform.impersonate_end', user.email);
   const res = NextResponse.json({ ok: true, data: { done: true } });
-  res.cookies.set(COOKIE, await signSession({ uid: String(sa._id), tv: sa.tokenVersion || 0 }), { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 7 * 86400 });
+  await setSessionCookie(res, sa);
   return res;
 });

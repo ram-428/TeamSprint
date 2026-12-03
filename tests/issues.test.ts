@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { call, makeOrg, makeProject, makeUser, signInAs } from './setup/app';
+import { call, makeOrg, makeProject, makeSprint, makeUser, signInAs } from './setup/app';
 import { POST as create } from '@/app/api/issues/route';
+import { POST as bulk } from '@/app/api/issues/bulk/route';
 import { DELETE as remove, PATCH as patch } from '@/app/api/issues/[key]/route';
 import { Activity, Automation, Issue, Notification } from '@/server/models';
 
@@ -34,6 +35,29 @@ describe('create', () => {
     await signInAs(await makeUser(await makeOrg(), { role: 'org_admin' }));
     expect((await call(create, { project: project.key, summary: 'A work item' })).status).toBe(404);
     await signInAs(admin);
+  });
+});
+
+describe('create: assignee and sprint', () => {
+  const send = (over: Record<string, unknown>) => call(create, { project: project.key, summary: 'A work item', ...over });
+  it('accepts a project member and a sprint of the project', async () => {
+    const s = await makeSprint(project), r = await send({ assigneeId: String(dev._id), sprintId: String(s._id) });
+    expect(await get(r.data.key)).toMatchObject({ assigneeId: dev._id, sprintId: s._id });
+  });
+  it('refuses an outsider, a viewer, a deactivated user and a bad id', async () => {
+    const outsider = await makeUser(await makeOrg()), gone = await makeUser(org, { status: 'deactivated' });
+    for (const id of [outsider._id, viewer._id, gone._id, 'nonsense']) expect((await send({ assigneeId: String(id) })).error.code).toBe('BAD_ASSIGNEE');
+  });
+  it('refuses a sprint of another project, on create, edit and bulk edit', async () => {
+    const sprintId = String((await makeSprint(await makeProject(org, admin)))._id), key = await add();
+    expect((await send({ sprintId })).error.code).toBe('BAD_SPRINT');
+    expect((await send({ sprintId: 'nonsense' })).error.code).toBe('BAD_SPRINT');
+    expect((await edit(key, { sprintId })).error.code).toBe('BAD_SPRINT');
+    expect((await call(bulk, { keys: [key], patch: { sprintId } })).data.succeeded).toBe(0);
+  });
+  it('explains that an archived project takes no new issues', async () => {
+    const old = await makeProject(org, admin, [], { archived: true });
+    expect(await call(create, { project: old.key, summary: 'A work item' })).toMatchObject({ status: 400, error: { code: 'ARCHIVED' } });
   });
 });
 

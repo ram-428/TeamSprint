@@ -3,8 +3,9 @@ import { forwardRef } from 'react';
 import { Flag, Calendar, MessageSquare, Link2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Avatar, PriorityIcon, TypeIcon } from '../ui';
+import { PALETTE } from '@/lib/colors';
 
-const LABEL_COLORS = ['#7c5cff', '#22d3ee', '#f472b6', '#34d399', '#fbbf24', '#60a5fa', '#fb7185'];
+const LABEL_COLORS = PALETTE.slice(0, 7);
 export const labelColor = (s: string) => LABEL_COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % LABEL_COLORS.length];
 
 type Props = React.HTMLAttributes<HTMLDivElement> & { issue: any; epicName?: string; dragging?: boolean; overlay?: boolean; flash?: boolean; shake?: boolean; selected?: boolean; ageDays?: number };

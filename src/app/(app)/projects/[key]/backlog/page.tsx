@@ -1,6 +1,6 @@
 'use client';
 import { use, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSelectedIssue } from '@/components/useSelectedIssue';
 import { DndContext, DragOverlay, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCorners, useDroppable, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -52,7 +52,7 @@ function Section({ id, title, sub, keys, children, header, collapsed }: { id: st
 
 export default function BacklogPage({ params }: { params: Promise<{ key: string }> }) {
   const { key } = use(params); const { project, assignees } = useProject(); const ab = project.abilities;
-  const router = useRouter(); const path = usePathname(); const sp = useSearchParams(); const selected = sp.get('selected');
+  const [selected, setSel] = useSelectedIssue();
   const { data, mutate, loading } = useApi<{ items: any[] }>(`/api/issues?project=${key}`);
   const { data: sprints, reload: reloadSprints, loading: sl } = useApi<any[]>(`/api/projects/${key}/sprints`);
   const [secs, setSecs] = useState<Record<string, string[]>>({}); const [active, setActive] = useState<string | null>(null); const dragging = useRef(false);
@@ -101,7 +101,6 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
     catch (err) { mutate({ items: all.map((i) => (i.key === key_ ? { ...i, ...prev } : i)) }); setSecs(build()); toast.error(errMsg(err)); }
   };
 
-  const setSel = (k: string | null) => { const p = new URLSearchParams(sp.toString()); k ? p.set('selected', k) : p.delete('selected'); router.replace(`${path}?${p}`, { scroll: false }); };
   const stats = (ks: string[]) => { const is = ks.map((k) => byKey.get(k)).filter(Boolean); const pts = (c: string) => is.filter((i) => i.statusCategory === c).reduce((a, i) => a + (i.points || 0), 0); return { total: is.reduce((a, i) => a + (i.points || 0), 0), todo: pts('todo'), prog: pts('inprogress'), done: pts('done') }; };
   const closed = (sprints || []).filter((s) => s.state === 'closed' && s.completed);
   const avgVelocity = closed.length ? Math.round(closed.slice(-3).reduce((a, s) => a + s.completed, 0) / Math.min(3, closed.length)) : 0;
@@ -128,13 +127,14 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
   const toggleAll = (list: string[]) => { const all_ = list.length > 0 && list.every((k) => sel.includes(k)); setSel_((c) => (all_ ? c.filter((k) => !list.includes(k)) : Array.from(new Set([...c, ...list])))); };
   const SelectAll = ({ list }: { list: string[] }) => canBulk && list.length > 0 ? <input type="checkbox" aria-label="Select all in section" title="Select all" className="h-4 w-4 cursor-pointer accent-[var(--accent)]" checked={list.every((k) => sel.includes(k))} ref={(el) => { if (el) el.indeterminate = list.some((k) => sel.includes(k)) && !list.every((k) => sel.includes(k)); }} onChange={() => toggleAll(list)} /> : null;
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSel_([]); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
+  const bulkPatch = (keys: string[], patch: Record<string, unknown>) => api<{ succeeded: number; results: { ok: boolean; error?: string }[] }>('/api/issues/bulk', { body: { keys, patch } });
   async function moveSelected(dest: string) {
     if (!dest || !selected_.length) return; const sprintId = dest === 'backlog' ? null : dest;
     const keys = selected_.filter((k) => String(byKey.get(k)?.sprintId ?? '') !== String(sprintId ?? ''));
     if (!keys.length) { toast.info('Selected issues are already there'); return; }
     setMoving(true);
     try {
-      const r = await api<{ succeeded: number; results: { ok: boolean; error?: string }[] }>('/api/issues/bulk', { body: { keys, patch: { sprintId } } });
+      const r = await bulkPatch(keys, { sprintId });
       const name = sprintId ? planning.find((s) => String(s._id) === sprintId)?.name : 'Backlog';
       const failed = keys.length - r.succeeded;
       failed ? toast.error(`Moved ${r.succeeded}, ${failed} failed: ${r.results.find((x) => !x.ok)?.error ?? ''}`) : toast.success(`Moved ${r.succeeded} issue${r.succeeded === 1 ? '' : 's'} to ${name}`);
@@ -149,7 +149,7 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
     if (!keys.length) { toast.info(target ? 'Selected issues are already in that epic' : 'Selected issues have no epic'); return; }
     setMoving(true);
     try {
-      const r = await api<{ succeeded: number; results: { ok: boolean; error?: string }[] }>('/api/issues/bulk', { body: { keys, patch: { epicId: target } } });
+      const r = await bulkPatch(keys, { epicId: target });
       const failed = keys.length - r.succeeded; const n = `${r.succeeded} issue${r.succeeded === 1 ? '' : 's'}`;
       const name = target ? epics.find((e) => e._id === target)?.summary : null;
       failed ? toast.error(`Updated ${r.succeeded}, ${failed} failed: ${r.results.find((x) => !x.ok)?.error ?? ''}`) : toast.success(name ? `Added ${n} to epic “${name}”` : `Removed ${n} from their epic`);

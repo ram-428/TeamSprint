@@ -5,6 +5,9 @@ import { POST as register } from '@/app/api/auth/register/route';
 import { POST as forgot } from '@/app/api/auth/forgot-password/route';
 import { POST as reset } from '@/app/api/auth/reset-password/route';
 import { GET as listProjects } from '@/app/api/projects/route';
+import { POST as impersonate } from '@/app/api/admin/platform/impersonate/route';
+import { temporaryPassword, verifySession } from '@/server/auth';
+import { newPassword } from '@/server/validators';
 import { Org, User } from '@/server/models';
 
 describe('login', () => {
@@ -49,6 +52,27 @@ describe('register', () => {
     for (const password of ['Short1', 'nouppercase1', 'NoNumberHere'])
       expect((await call(register, { ...body, email: 'weak@example.com', password })).error.fields.password).toBeTruthy();
   });
+});
+
+describe('session cookie', () => {
+  it('is https-only in production, after register as well as login', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const email = 'secure@example.com', password = 'Longenough1';
+    const r = await call(register, { name: 'Sec', email, orgName: 'Sec Works', password }), l = await call(login, { email, password });
+    vi.unstubAllEnvs();
+    for (const c of [r.cookie, l.cookie]) expect(c).toMatch(/orbit_session=.+Secure/i);
+  });
+  it('impersonation lasts 2 hours and carries the real admin', async () => {
+    const org = await makeOrg(), root = await makeUser(org, { platformRole: 'super_admin' }), u = await makeUser(org);
+    await signInAs(root);
+    const r = await call(impersonate, { userId: String(u._id), reason: 'Support ticket' });
+    expect(r.cookie).toMatch(/Max-Age=7200/i);
+    expect(await verifySession(/orbit_session=([^;]+)/.exec(r.cookie!)![1])).toMatchObject({ uid: String(u._id), imp: String(root._id) });
+  });
+});
+
+it('a temporary password passes the password rule', () => {
+  for (let i = 0; i < 50; i++) { const p = temporaryPassword(); expect(p).toMatch(/^Welcome-[a-z0-9]{6}1A$/); expect(newPassword.safeParse(p).success).toBe(true); }
 });
 
 describe('forgot password', () => {

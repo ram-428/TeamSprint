@@ -3,11 +3,12 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Plus, Search, Star, Rocket, Smartphone, LifeBuoy, Megaphone, Server, Globe, LayoutGrid, List, Lock, ArrowRight, Check } from 'lucide-react';
+import { Plus, Search, Star, Rocket, Smartphone, LifeBuoy, Megaphone, Server, Globe, LayoutGrid, List, Lock, Check } from 'lucide-react';
 import clsx from 'clsx';
 import { api, errMsg, invalidate, toast, useApi, ApiError } from '@/lib/api';
 import { Avatar, Card, EmptyState, Field, Modal, Select, PageHeader, ProgressBar, Skeleton, Spinner, Pagination, usePaged } from '@/components/ui';
 import { useMe } from '@/components/UserContext';
+import { PALETTE } from '@/lib/colors';
 
 const ICONS: Record<string, any> = { rocket: Rocket, smartphone: Smartphone, 'life-buoy': LifeBuoy, megaphone: Megaphone, server: Server, globe: Globe };
 const TYPE_LABEL: Record<string, string> = { scrum: 'Scrum', kanban: 'Kanban', business: 'Business', service_desk: 'Service desk' };
@@ -82,7 +83,7 @@ const TEMPLATES = [
   { id: 'business', name: 'Business', desc: 'Simple task tracking for any team', icon: Megaphone, flow: ['Backlog', 'Doing', 'Review', 'Done'] },
   { id: 'service_desk', name: 'Service desk', desc: 'Support tickets with SLA timers', icon: LifeBuoy, flow: ['Waiting for support', 'In progress', 'Waiting for customer', 'Resolved'] },
 ];
-const COLORS = ['#7c5cff', '#22d3ee', '#f472b6', '#34d399', '#fbbf24', '#60a5fa'];
+const COLORS = PALETTE.slice(0, 6);
 
 function CreateProject({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter(); const [step, setStep] = useState(0);

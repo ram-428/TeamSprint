@@ -1,14 +1,16 @@
-import { route, forbidden } from '@/server/api';
+import { requireSuperAdmin, route } from '@/server/api';
+import { escapeRe, OBJECT_ID } from '@/lib/text';
 import { User, Org } from '@/server/models';
+import { NO_SECRETS } from '@/server/users';
 
 export const GET = route(async (req, { user }) => {
-  if (user.platformRole !== 'super_admin') throw forbidden();
+  requireSuperAdmin(user);
   const sp = new URL(req.url).searchParams; const q = sp.get('q'); const orgId = sp.get('orgId');
-  const re = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+  const re = q ? new RegExp(escapeRe(q), 'i') : null;
   const filter: any = {};
   if (re) filter.$or = [{ name: re }, { email: re }];
-  if (orgId === 'none') filter.orgId = null; else if (orgId && /^[a-f0-9]{24}$/i.test(orgId)) filter.orgId = orgId;
-  const users = await User.find(filter).sort({ createdAt: -1 }).limit(500).select('-passwordHash').lean<any[]>();
+  if (orgId === 'none') filter.orgId = null; else if (orgId && OBJECT_ID.test(orgId)) filter.orgId = orgId;
+  const users = await User.find(filter).sort({ createdAt: -1 }).limit(500).select(NO_SECRETS).lean<any[]>();
   const orgs = await Org.find({ _id: { $in: users.map((u) => u.orgId).filter(Boolean) } }).select('name').lean<any[]>();
   const rank = (u: any) => (u.platformRole === 'super_admin' ? 0 : u.role === 'org_admin' ? 1 : 2);
   // grouped by organization, with each organization's single Org Admin first

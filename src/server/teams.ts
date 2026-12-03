@@ -5,7 +5,6 @@ import { AppError } from './api';
 import { can } from './rbac';
 import type { AuthUser } from './auth';
 
-export const teamColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a colour');
 export const teamNameSchema = z.string().trim().min(2, 'Name needs at least 2 characters').max(60, 'Keep the name under 60 characters');
 
 export type TeamSummary = {

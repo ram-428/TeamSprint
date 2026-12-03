@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRIORITIES } from '@/lib/priorities';
 import { route, AppError } from '@/server/api';
 import { cleanAttachments } from '@/server/cloudinary';
 import { Issue } from '@/server/models';
@@ -29,7 +30,7 @@ export const GET = route(async (req, { user }) => {
 const schema = z.object({
   project: z.string(), type: z.string().trim().min(1).max(40).default('task'), // validated against the org's Issue Type master in createIssue
   summary: z.string().trim().min(3, 'Title needs at least 3 characters').max(200),
-  description: z.string().max(20000).optional(), priority: z.enum(['Highest', 'High', 'Medium', 'Low', 'Lowest']).default('Medium'),
+  description: z.string().max(20000).optional(), priority: z.enum(PRIORITIES).default('Medium'),
   assigneeId: z.string().nullish(), labels: labelList.optional(), components: z.array(z.string()).optional(), fixVersion: z.string().optional(),
   epicId: z.string().nullish(), parentId: z.string().nullish(), sprintId: z.string().nullish(), teamId: z.string().nullish(), points: z.number().min(0).max(100).nullish(),
   attachments: z.array(z.any()).max(20).optional(), estimate: z.number().min(0).nullish(), dueDate: dateText.nullish(), startDate: dateText.nullish(), status: z.string().optional(),
@@ -38,7 +39,7 @@ const schema = z.object({
 export const POST = route(async (req, { user }) => {
   const d = schema.parse(await req.json());
   const project = await loadProject(user, d.project);
-  if (project.archived) throw new Error('archived');
+  if (project.archived) throw new AppError(400, 'ARCHIVED', 'This project is archived, so new issues cannot be added');
   let attachments: any[] = [];
   if (d.attachments?.length) { try { attachments = cleanAttachments(d.attachments, String(project.orgId), user.id); } catch { throw new AppError(400, 'BAD_ATTACHMENT', 'One of the files could not be attached'); } }
   const issue = await createIssue(user, project, {

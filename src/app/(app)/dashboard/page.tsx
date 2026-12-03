@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Flame, Plus, Star, Timer } from 'lucide-react';
 import { useMe } from '@/components/UserContext';
 import { useApi } from '@/lib/api';
-import { statusName, Avatar, Card, CountUp, EmptyState, fmtDuration, ListSkeleton, PriorityIcon, ProgressRing, relTime, Skeleton, TypeIcon } from '@/components/ui';
+import { statusName, Avatar, Card, CountUp, EmptyState, ListSkeleton, PriorityIcon, ProgressRing, relTime, Skeleton, TypeIcon } from '@/components/ui';
 import { FocusTimer } from '@/components/FocusTimer';
 
 const container = { hidden: {}, show: { transition: { staggerChildren: 0.06 } } };

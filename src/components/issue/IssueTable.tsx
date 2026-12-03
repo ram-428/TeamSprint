@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { Avatar, PriorityIcon, StatusChip, TypeIcon, relTime, Select, Pagination, usePaged } from '../ui';
 import { api, errMsg, invalidate, toast } from '@/lib/api';
+import { PRIORITY_OPTIONS } from '@/lib/priorities';
 
 type SortKey = 'key' | 'summary' | 'priority' | 'status' | 'assignee' | 'updatedAt' | 'dueDate';
 const PRIO = { Highest: 0, High: 1, Medium: 2, Low: 3, Lowest: 4 } as Record<string, number>;
@@ -62,7 +63,7 @@ export function IssueTable({ items, onOpen, statuses, users, onChanged, canBulk,
             <span className="text-[13.5px] font-semibold">{sel.size} selected</span>
             {statuses && <Select aria-label="Bulk status" className="!h-9 !w-40" value="" onChange={(v) => v && bulk({ status: v })} options={[{ value: '', label: 'Set status…' }, ...statuses.map((s) => ({ value: s.id, label: s.name }))]} disabled={busy} />}
             {users && <Select aria-label="Bulk assignee" className="!h-9 !w-40" value="" onChange={(v) => v && bulk({ assigneeId: v === '__none' ? null : v })} options={[{ value: '', label: 'Assign to…' }, { value: '__none', label: 'Unassigned' }, ...users.map((u) => ({ value: u._id, label: u.name }))]} disabled={busy} />}
-            <Select aria-label="Bulk priority" className="!h-9 !w-36" value="" onChange={(v) => v && bulk({ priority: v })} options={[{ value: '', label: 'Priority…' }, ...['Highest', 'High', 'Medium', 'Low', 'Lowest'].map((p) => ({ value: p, label: p }))]} disabled={busy} />
+            <Select aria-label="Bulk priority" className="!h-9 !w-36" value="" onChange={(v) => v && bulk({ priority: v })} options={[{ value: '', label: 'Priority…' }, ...PRIORITY_OPTIONS]} disabled={busy} />
             <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => bulk({}, true)}><Trash2 size={13} /> Delete</button>
             <button className="btn btn-ghost btn-sm btn-icon" aria-label="Clear selection" onClick={() => setSel(new Set())}><X size={14} /></button>
           </motion.div>

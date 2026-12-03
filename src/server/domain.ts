@@ -14,7 +14,6 @@ export { STATUSES, type StatusDef };
 /** Every project type now uses the same shared status set. */
 export const WORKFLOWS: Record<string, StatusDef[]> = { scrum: STATUSES, kanban: STATUSES, business: STATUSES, service_desk: STATUSES };
 
-export const PRIORITIES = ['Highest', 'High', 'Medium', 'Low', 'Lowest'] as const;
 export const ISSUE_TYPES = ['epic', 'story', 'task', 'bug', 'subtask'] as const;
 
 export async function loadProject(user: AuthUser, key: string): Promise<any> {
@@ -45,19 +44,39 @@ async function assertEpicLink(project: any, type: string, epicId: any, selfId?: 
   if (!e) throw new AppError(400, 'BAD_EPIC', 'Epic not found in this project', { epicId: 'Epic not found' });
 }
 
+/** The sprint must belong to the issue's project. */
+async function assertSprint(project: any, sprintId: any) {
+  if (!sprintId) return;
+  if (!mongoose.isValidObjectId(String(sprintId)) || !(await Sprint.exists({ _id: sprintId, projectId: project._id })))
+    throw new AppError(400, 'BAD_SPRINT', 'Sprint not found in this project', { sprintId: 'Sprint not found in this project' });
+}
+
+/** The assignee must be an active member of the organization who can work in this project. */
+async function assertAssignee(project: any, assigneeId: any) {
+  if (!assigneeId) return;
+  const u = mongoose.isValidObjectId(String(assigneeId)) ? await User.findOne({ _id: assigneeId, orgId: project.orgId, status: 'active' }).lean<any>() : null;
+  if (!u) throw new AppError(400, 'BAD_ASSIGNEE', 'Assignee is not an active member of this organization', { assigneeId: 'Not an active member' });
+  if (!can({ id: String(u._id), role: u.role, platformRole: u.platformRole, orgId: String(u.orgId) } as AuthUser, 'issue.create', project))
+    throw new AppError(400, 'BAD_ASSIGNEE', `${u.name} cannot be assigned in this project`, { assigneeId: 'Cannot be assigned in this project' });
+}
+
 export function requirePerm(user: AuthUser, perm: string, p: ProjectLike, owns = false) {
   if (!can(user, perm, p, owns)) throw forbidden();
 }
 
-export async function loadIssue(user: AuthUser, key: string) {
+/** `projects` (optional) keeps the loaded projects, so a request on many issues loads each project only once. */
+export async function loadIssue(user: AuthUser, key: string, projects?: Map<string, any>) {
   const find = () => (user.orgId ? Issue.findOne({ key: key.toUpperCase(), deletedAt: null, orgId: user.orgId }) : null);
   let issue = await find();
   if (!issue) throw notFound('Issue not found');
+  const known = projects?.get(String(issue.projectId));
+  if (known) return { issue, project: known };
   const project = await Project.findById(issue.projectId).lean<any>();
   if (!project || !can(user, 'project.view', project)) throw notFound('Issue not found');
   // Convert a project still on an old status list, then reload the issue so it carries its new status.
   if (await ensureProjectStatuses(project)) { issue = await find(); if (!issue) throw notFound('Issue not found'); }
   await applyMasters(project);
+  projects?.set(String(issue.projectId), project);
   return { issue, project };
 }
 
@@ -68,6 +87,7 @@ const norm = (v: any) => (v == null ? null : Array.isArray(v) ? v.map(String).jo
 export async function applyIssueUpdate(user: AuthUser, issue: any, project: any, patch: Record<string, any>) {
   const before: Record<string, any> = {};
   for (const f of FIELDS_DIFF) before[f] = issue[f];
+  await assertSprint(project, patch.sprintId);
 
   if (patch.status && patch.status !== issue.status) {
     const st = project.statuses.find((s: any) => s.id === patch.status);
@@ -95,12 +115,7 @@ export async function applyIssueUpdate(user: AuthUser, issue: any, project: any,
   for (const f of simple) if (f in patch) issue[f] = patch[f] === '' ? undefined : patch[f];
   if ('assigneeId' in patch) {
     requirePerm(user, 'issue.assign', project, String(issue.reporterId) === user.id);
-    if (patch.assigneeId) {
-      const target = await User.findOne({ _id: patch.assigneeId, orgId: project.orgId, status: 'active' }).lean<any>();
-      if (!target) throw new AppError(400, 'BAD_ASSIGNEE', 'Assignee is not an active member of this organization');
-      const pm = can({ ...user, id: String(target._id), role: target.role, platformRole: target.platformRole, orgId: String(target.orgId) } as AuthUser, 'issue.create', project);
-      if (!pm) throw new AppError(400, 'BAD_ASSIGNEE', `${target.name} cannot be assigned in this project`);
-    }
+    await assertAssignee(project, patch.assigneeId);
     issue.assigneeId = patch.assigneeId || undefined;
   }
   if ('sprintId' in patch) issue.sprintId = patch.sprintId || undefined;
@@ -159,7 +174,7 @@ export async function createIssue(user: AuthUser, project: any, data: Record<str
   assertDateOrder(data.startDate, data.dueDate);
   // Validate links before reserving an issue number, so a rejected create doesn't skip a key.
   if (data.teamId) await assertTeam(project.orgId, data.teamId);
-  await assertEpicLink(project, data.type || 'task', data.epicId);
+  await Promise.all([assertEpicLink(project, data.type || 'task', data.epicId), assertSprint(project, data.sprintId), assertAssignee(project, data.assigneeId)]);
   const p = await Project.findOneAndUpdate({ _id: project._id }, { $inc: { issueCounter: 1 } }, { new: true }).lean<any>();
   const number = p.issueCounter;
   const first = (data.status && project.statuses.find((s: any) => s.id === data.status)) || project.statuses[0];
@@ -168,7 +183,7 @@ export async function createIssue(user: AuthUser, project: any, data: Record<str
   const issue = await Issue.create({
     orgId: project.orgId, projectId: project._id, projectKey: project.key, number, key: `${project.key}-${number}`,
     type: data.type || 'task', summary: data.summary, description: data.description, status: first.id, statusCategory: first.category,
-    priority: data.priority || 'Medium', reporterId: user.id, assigneeId: data.assigneeId || (project.type === 'service_desk' ? undefined : undefined),
+    priority: data.priority || 'Medium', reporterId: user.id, assigneeId: data.assigneeId || undefined,
     attachments: data.attachments || [], labels: data.labels || [], components: data.components || [], fixVersion: data.fixVersion, epicId: data.epicId, parentId: data.parentId,
     sprintId: data.sprintId, teamId: data.teamId, points: data.points, estimate: data.estimate, dueDate: data.dueDate, startDate: data.startDate,
     rank: (last?.rank ?? 0) + 1000, watchers: [user.id], statusChangedAt: new Date(),

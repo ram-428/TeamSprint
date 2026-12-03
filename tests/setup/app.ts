@@ -47,3 +47,10 @@ export async function call(handler: any, body?: unknown, params: Record<string, 
   const res: Response = await handler(req, { params: Promise.resolve(params) });
   return { status: res.status, cookie: res.headers.get('set-cookie'), ...((await res.json()) as { ok: boolean; data?: any; error?: any }) };
 }
+
+/** Runs `fn` and counts the database operations it made. */
+export async function countQueries<T>(fn: () => Promise<T>): Promise<{ result: T; queries: number }> {
+  const m = await connectDB(); let queries = 0;
+  m.set('debug', () => { queries++; });
+  try { const result = await fn(); return { result, queries }; } finally { m.set('debug', false); }
+}

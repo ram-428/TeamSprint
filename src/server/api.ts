@@ -14,6 +14,9 @@ export const forbidden = (m = 'You do not have permission to do that') => new Ap
 export const notFound = (m = 'Not found') => new AppError(404, 'NOT_FOUND', m);
 export const bad = (m: string, fields?: Record<string, string>) => new AppError(400, 'BAD_REQUEST', m, fields);
 
+/** Throws a 403 unless the caller is a Super Admin. */
+export const requireSuperAdmin = (u: AuthUser) => { if (u.platformRole !== 'super_admin') throw forbidden(); };
+
 export const ok = (data: unknown, status = 200) => NextResponse.json({ ok: true, data }, { status });
 
 type Ctx = { params: Promise<Record<string, string>> };
