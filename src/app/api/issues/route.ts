@@ -4,6 +4,7 @@ import { cleanAttachments } from '@/server/cloudinary';
 import { Issue } from '@/server/models';
 import { loadProject, createIssue } from '@/server/domain';
 import { hydrate, runOql, visibleProjectIds } from '@/server/query';
+import { dateText, labelList } from '@/server/validators';
 
 export const GET = route(async (req, { user }) => {
   const sp = new URL(req.url).searchParams;
@@ -29,9 +30,9 @@ const schema = z.object({
   project: z.string(), type: z.string().trim().min(1).max(40).default('task'), // validated against the org's Issue Type master in createIssue
   summary: z.string().trim().min(3, 'Title needs at least 3 characters').max(200),
   description: z.string().max(20000).optional(), priority: z.enum(['Highest', 'High', 'Medium', 'Low', 'Lowest']).default('Medium'),
-  assigneeId: z.string().nullish(), labels: z.array(z.string()).optional(), components: z.array(z.string()).optional(), fixVersion: z.string().optional(),
+  assigneeId: z.string().nullish(), labels: labelList.optional(), components: z.array(z.string()).optional(), fixVersion: z.string().optional(),
   epicId: z.string().nullish(), parentId: z.string().nullish(), sprintId: z.string().nullish(), teamId: z.string().nullish(), points: z.number().min(0).max(100).nullish(),
-  attachments: z.array(z.any()).max(20).optional(), estimate: z.number().min(0).nullish(), dueDate: z.string().nullish(), startDate: z.string().nullish(), status: z.string().optional(),
+  attachments: z.array(z.any()).max(20).optional(), estimate: z.number().min(0).nullish(), dueDate: dateText.nullish(), startDate: dateText.nullish(), status: z.string().optional(),
 });
 
 export const POST = route(async (req, { user }) => {

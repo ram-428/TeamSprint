@@ -8,6 +8,7 @@ import { STATUSES, type StatusDef } from '../lib/statuses';
 import { ensureProjectStatuses } from './migrate';
 import { applyMasters, activeTypeKeys } from './masters';
 import { assertTeam } from './teams';
+import { assertDateOrder } from './validators';
 export { STATUSES, type StatusDef };
 
 /** Every project type now uses the same shared status set. */
@@ -89,6 +90,7 @@ export async function applyIssueUpdate(user: AuthUser, issue: any, project: any,
   }
   if ('epicId' in patch) await assertEpicLink(project, nextType, patch.epicId, issue._id);
   else if (nextType === 'epic' && issue.epicId) patch = { ...patch, epicId: null }; // becoming an epic: it leaves its parent epic
+  assertDateOrder('startDate' in patch ? patch.startDate : issue.startDate, 'dueDate' in patch ? patch.dueDate : issue.dueDate);
   const simple = ['summary', 'description', 'priority', 'type', 'points', 'dueDate', 'startDate', 'labels', 'components', 'fixVersion', 'flagged', 'estimate'] as const;
   for (const f of simple) if (f in patch) issue[f] = patch[f] === '' ? undefined : patch[f];
   if ('assigneeId' in patch) {
@@ -154,6 +156,7 @@ export async function runAutomation(project: any, issue: any, trigger: string, u
 export async function createIssue(user: AuthUser, project: any, data: Record<string, any>) {
   requirePerm(user, 'issue.create', project);
   await assertIssueType(project.orgId, data.type || 'task');
+  assertDateOrder(data.startDate, data.dueDate);
   // Validate links before reserving an issue number, so a rejected create doesn't skip a key.
   if (data.teamId) await assertTeam(project.orgId, data.teamId);
   await assertEpicLink(project, data.type || 'task', data.epicId);

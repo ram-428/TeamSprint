@@ -6,7 +6,8 @@ import { hash, signSession, COOKIE } from '@/server/auth';
 import { planLimits } from '@/lib/plans';
 
 const schema = z.object({
-  name: z.string().min(2, 'Enter your name'), email: z.string().email('Enter a valid email'), orgName: z.string().min(2, 'Name your workspace'),
+  name: z.string().trim().min(2, 'Enter your name').max(80, 'Keep your name under 80 characters'), email: z.string().trim().email('Enter a valid email').max(254, 'Email is too long'),
+  orgName: z.string().trim().min(2, 'Name your workspace').max(60, 'Keep the workspace name under 60 characters'),
   password: z.string().min(10, 'Use at least 10 characters').regex(/[A-Z]/, 'Add an uppercase letter').regex(/[0-9]/, 'Add a number'),
 });
 const COLORS = ['#7c5cff', '#22d3ee', '#f472b6', '#34d399', '#fbbf24', '#60a5fa'];

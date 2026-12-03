@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkAutomationRule } from '@/server/validators';
 import { route, AppError, audit } from '@/server/api';
 import { Automation } from '@/server/models';
 import { loadProject, requirePerm } from '@/server/domain';
@@ -11,9 +12,9 @@ export const GET = route(async (_req, { user, params }) => {
 
 const schema = z.object({
   name: z.string().trim().min(3).max(80), trigger: z.enum(['issue_created', 'status_changed']),
-  conditionField: z.string().optional(), conditionValue: z.string().optional(),
-  actionType: z.enum(['assign_lead', 'set_priority', 'add_label', 'notify_lead']), actionValue: z.string().optional(),
-});
+  conditionField: z.enum(['priority', 'status', 'type']).optional(), conditionValue: z.string().trim().max(60).optional(),
+  actionType: z.enum(['assign_lead', 'set_priority', 'add_label', 'notify_lead']), actionValue: z.string().trim().max(40).optional(),
+}).superRefine(checkAutomationRule);
 export const POST = route(async (req, { user, params }) => {
   const p = await loadProject(user, params.key);
   requirePerm(user, 'project.manage_automation', p);

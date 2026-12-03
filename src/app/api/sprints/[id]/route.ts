@@ -16,7 +16,7 @@ async function load(user: any, id: string) {
 
 const schema = z.object({
   action: z.enum(['start', 'complete', 'update', 'delete']),
-  name: z.string().optional(), goal: z.string().optional(), startDate: z.string().optional(), endDate: z.string().optional(),
+  name: z.string().trim().min(1).max(60, 'Keep the name under 60 characters').optional(), goal: z.string().trim().max(500, 'Keep the goal under 500 characters').optional(), startDate: z.string().optional(), endDate: z.string().optional(),
   moveTo: z.string().optional(), // 'backlog' | sprint id for incomplete issues
   retro: z.object({ wentWell: z.array(z.string()), improve: z.array(z.string()), actions: z.array(z.string()) }).optional(),
 });

@@ -4,7 +4,7 @@ import { route, AppError, audit } from '@/server/api';
 import { User } from '@/server/models';
 import { compare, signSession, COOKIE } from '@/server/auth';
 
-const schema = z.object({ email: z.string().email('Enter a valid email'), password: z.string().min(1, 'Password is required'), next: z.string().optional() });
+const schema = z.object({ email: z.string().trim().email('Enter a valid email'), password: z.string().min(1, 'Password is required'), next: z.string().optional() });
 
 const attempts = new Map<string, { n: number; t: number }>();
 

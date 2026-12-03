@@ -16,7 +16,7 @@ export const GET = route(async (_req, { user, params }) => {
 export const POST = route(async (req, { user, params }) => {
   const p = await loadProject(user, params.key);
   requirePerm(user, 'sprint.manage', p);
-  const b = z.object({ name: z.string().min(1).optional(), goal: z.string().optional() }).parse(await req.json());
+  const b = z.object({ name: z.string().trim().min(1).max(60, 'Keep the name under 60 characters').optional(), goal: z.string().trim().max(500, 'Keep the goal under 500 characters').optional() }).parse(await req.json());
   const n = await Sprint.countDocuments({ projectId: p._id });
   const s = await Sprint.create({ orgId: p.orgId, projectId: p._id, name: b.name || `${p.key} Sprint ${n + 1}`, goal: b.goal, state: 'future' });
   return s;

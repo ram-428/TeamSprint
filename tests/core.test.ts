@@ -38,9 +38,10 @@ describe('helpers', () => {
 });
 
 describe('RBAC', () => {
-  const base = { orgId: 'o1', visibility: 'org', members: [{ userId: 'dev', role: 'developer' }, { userId: 'rep', role: 'reporter' }, { userId: 'adm', role: 'project_admin' }] };
+  const base = { orgId: 'o1', visibility: 'org', members: [{ userId: 'dev', role: 'developer' }, { userId: 'rep', role: 'reporter' }, { userId: 'adm', role: 'project_admin' }, { userId: 'vw', role: 'viewer' }] };
   const u = (id: string, role = 'member', platformRole = 'user', orgId: string | null = 'o1') => ({ id, role, platformRole, orgId } as any);
-  it('viewer is read-only', () => { expect(can(u('x'), 'project.view', base)).toBe(true); expect(can(u('x'), 'issue.create', base)).toBe(false); });
+  it('viewer is read-only', () => { expect(can(u('vw'), 'project.view', base)).toBe(true); expect(can(u('vw'), 'issue.create', base)).toBe(false); });
+  it('a member who was not added to the project cannot see it', () => { expect(can(u('x'), 'project.view', base)).toBe(false); });
   it('developer can transition, reporter only own', () => { expect(can(u('dev'), 'issue.transition', base)).toBe(true); expect(can(u('rep'), 'issue.transition', base)).toBe(false); expect(can(u('rep'), 'issue.transition', base, true)).toBe(true); });
   it('tenant isolation + private + guest', () => {
     expect(projectRole(u('dev', 'member', 'user', 'o2'), base)).toBeNull();
