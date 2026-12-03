@@ -11,7 +11,7 @@ export const GET = route(async (_req, { user, params }) => {
 
   // Burndown for the active sprint (ideal vs actual, derived from resolvedAt)
   const active = sprints.find((s) => s.state === 'active') || [...sprints].reverse().find((s) => s.state === 'closed');
-  let burndown: any[] = [];
+  const burndown: any[] = [];
   if (active?.startDate && active?.endDate) {
     const si = issues.filter((i) => String(i.sprintId) === String(active._id) || (active.state === 'closed' && i.resolvedAt && i.resolvedAt >= active.startDate && i.resolvedAt <= active.completedAt));
     const total = si.reduce((a, i) => a + (i.points || 0), 0) || active.committed || 0;
