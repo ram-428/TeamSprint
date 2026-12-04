@@ -19,25 +19,52 @@ export function siteUrl(_req?: Request): string {
   return (process.env.APP_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
 }
 
+const FREE_MAIL = /@(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|aol|proton|protonmail)\./i;
+let warned = false;
+
 export async function sendMail(to: string, subject: string, html: string, text: string) {
   const from = process.env.MAIL_FROM || `Team Sprint <${process.env.SMTP_USER}>`;
-  await transport().sendMail({ from, to, subject, html, text });
+  if (!warned && FREE_MAIL.test(from)) {
+    warned = true;
+    console.warn(`[mail] MAIL_FROM (${from}) is a free-mail address sent through a relay. Gmail, Yahoo and Outlook fail the DMARC check for this and put the mail in spam. Send from a domain you own and authenticate it in your mail provider (SPF + DKIM + DMARC).`);
+  }
+  await transport().sendMail({
+    from, to, subject, html, text,
+    replyTo: process.env.MAIL_REPLY_TO || from,
+    // Marks it as an automatic, one-to-one system message (not marketing) so auto-replies and vacation notices are not triggered.
+    headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'OOF, AutoReply' },
+  });
 }
+
+const esc = (s: string) => s.replace(/[<>&"]/g, '');
+
+/** One shared, plain layout: real <html> document, a short preview line, one clear button, and a footer that says who sent it and why. */
+function layout(title: string, preview: string, inner: string, baseUrl: string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head>`
+    + `<body style="margin:0;padding:24px;background:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#1f2430">`
+    + `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${esc(preview)}</div>`
+    + `<div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;padding:28px">${inner}</div>`
+    + `<p style="max-width:480px;margin:14px auto 0;font-size:12px;line-height:1.5;color:#6b7280;text-align:center">Team Sprint · <a href="${baseUrl}" style="color:#6b7280">${baseUrl.replace(/^https?:\/\//, '')}</a><br>This is an automatic message about your account. Please do not share it with anyone.</p>`
+    + `</body></html>`;
+}
+const button = (href: string, label: string) => `<p style="margin:22px 0"><a href="${href}" style="display:inline-block;background:#7c5cff;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600">${label}</a></p>`;
 
 export const sendResetCode = (to: string, name: string, code: string, baseUrl: string) =>
   sendMail(to, `${code} is your Team Sprint password reset code`,
-    `<div style="font-family:Arial,sans-serif;max-width:420px"><h2>Hi ${name.replace(/[<>&"]/g, '')},</h2><p>Use this code to reset your Team Sprint password:</p><p style="font-size:32px;letter-spacing:6px;font-weight:700">${code}</p><p><a href="${baseUrl}/forgot-password" style="display:inline-block;background:#7c5cff;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">Open Team Sprint</a></p><p style="color:#666;font-size:13px">Or go to ${baseUrl}/forgot-password and enter the code.<br>It expires in 10 minutes. If you didn't ask for this, you can ignore this email — your password won't change.</p></div>`,
-    `Your Team Sprint password reset code is ${code}. Enter it at ${baseUrl}/forgot-password. It expires in 10 minutes. If you didn't request it, ignore this email.`);
+    layout('Reset your Team Sprint password', `Your password reset code is ${code}. It expires in 10 minutes.`,
+      `<h2 style="margin:0 0 12px;font-size:20px">Hi ${esc(name)},</h2><p style="margin:0 0 12px">Use this code to reset your Team Sprint password:</p><p style="margin:0 0 6px;font-size:30px;letter-spacing:6px;font-weight:700">${code}</p><p style="margin:0;color:#6b7280;font-size:13px">It expires in 10 minutes.</p>${button(`${baseUrl}/forgot-password`, 'Enter the code')}<p style="margin:0;color:#6b7280;font-size:13px;line-height:1.5">If you did not ask for this, ignore this email. Your password will not change.</p>`, baseUrl),
+    `Hi ${name},\n\nYour Team Sprint password reset code is ${code}. It expires in 10 minutes.\n\nEnter it at ${baseUrl}/forgot-password\n\nIf you did not ask for this, ignore this email. Your password will not change.\n\nTeam Sprint - ${baseUrl}`);
 
-const esc = (s: string) => s.replace(/[<>&"]/g, '');
 /** Emails a new member their one-time temporary password. Never throws; returns whether it was sent. */
 export async function sendInviteMail(to: string, name: string, tmp: string, invitedBy: string, orgName: string | undefined, baseUrl: string): Promise<boolean> {
   if (!smtpConfigured()) return false;
   const url = `${baseUrl}/login`;
+  const where = orgName ? ` (${esc(orgName)})` : '';
   try {
-    await sendMail(to, `You're invited to Team Sprint${orgName ? ` · ${esc(orgName)}` : ''}`,
-      `<div style="font-family:Arial,sans-serif;max-width:460px"><h2>Hi ${esc(name)},</h2><p>${esc(invitedBy)} invited you to Team Sprint${orgName ? ` (${esc(orgName)})` : ''}.</p><p>Your one-time temporary password:</p><p style="font-size:22px;font-family:monospace;font-weight:700;background:#f1f2f4;padding:12px 16px;border-radius:8px;display:inline-block">${esc(tmp)}</p><p>Sign in with <b>${esc(to)}</b> at <a href="${url}">${url}</a>. Please change your password after your first sign-in.</p></div>`,
-      `Hi ${name}, ${invitedBy} invited you to Team Sprint. Your one-time temporary password: ${tmp}\nSign in with ${to} at ${url} and change it after your first sign-in.`);
+    await sendMail(to, `${esc(invitedBy)} invited you to Team Sprint${orgName ? ` - ${esc(orgName)}` : ''}`,
+      layout('You are invited to Team Sprint', `${esc(invitedBy)} added you to Team Sprint${orgName ? ` (${esc(orgName)})` : ''}. Sign in with your temporary password.`,
+        `<h2 style="margin:0 0 12px;font-size:20px">Hi ${esc(name)},</h2><p style="margin:0 0 12px">${esc(invitedBy)} added you to Team Sprint${where}.</p><p style="margin:0 0 6px">Your temporary password:</p><p style="margin:0 0 12px;font-size:20px;font-family:Consolas,monospace;font-weight:700;background:#f1f2f4;padding:10px 14px;border-radius:8px;display:inline-block">${esc(tmp)}</p><p style="margin:0;font-size:14px;line-height:1.5">Sign in with <b>${esc(to)}</b>, then change your password.</p>${button(url, 'Sign in to Team Sprint')}<p style="margin:0;color:#6b7280;font-size:13px;line-height:1.5">If the button does not work, open ${url}</p>`, baseUrl),
+      `Hi ${name},\n\n${invitedBy} added you to Team Sprint${orgName ? ` (${orgName})` : ''}.\n\nYour temporary password: ${tmp}\n\nSign in with ${to} at ${url} and change your password after your first sign-in.\n\nTeam Sprint - ${baseUrl}`);
     return true;
   } catch (e) { console.error('[mail] invite failed', e); return false; }
 }
