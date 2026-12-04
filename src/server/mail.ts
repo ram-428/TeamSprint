@@ -8,19 +8,15 @@ const transport = () => (tx ||= nodemailer.createTransport({
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
 }));
 
+/** The live site. Every email links here, so invitees always get a working link (also when the mail is sent from a local or preview run). */
+export const DEFAULT_SITE_URL = 'https://teamsprint-silk.vercel.app';
+
 /**
- * Public base URL to put in emails: the domain the request came in on (honours reverse-proxy headers).
- * Set APP_URL to pin it (recommended in production, so a forged Host header can't change email links).
+ * Public base URL to put in emails. Always the live site; set APP_URL to point emails somewhere else
+ * (for example http://localhost:7000 while testing). It is never taken from the request, so a forged Host header can't change email links.
  */
-export function siteUrl(req?: Request): string {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
-  const h = req?.headers;
-  const host = (h?.get('x-forwarded-host') || h?.get('host') || '').split(',')[0].trim();
-  if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host)) {
-    const proto = h?.get('x-forwarded-proto')?.split(',')[0].trim() || (/^(localhost|127\.|0\.0\.0\.0)/i.test(host) ? 'http' : 'https');
-    return `${proto === 'http' || proto === 'https' ? proto : 'https'}://${host}`;
-  }
-  return 'http://localhost:7000';
+export function siteUrl(_req?: Request): string {
+  return (process.env.APP_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
 }
 
 export async function sendMail(to: string, subject: string, html: string, text: string) {
