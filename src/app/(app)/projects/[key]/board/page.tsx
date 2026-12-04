@@ -1,7 +1,7 @@
 'use client';
 import { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSelectedIssue } from '@/components/useSelectedIssue';
 import { CheckCircle2, Flag, KanbanSquare, List, Plus, Search, Target, Users } from 'lucide-react';
 import clsx from 'clsx';
 import { useProject } from '@/components/ProjectContext';
@@ -12,13 +12,12 @@ import { CreateIssueModal } from '@/components/issue/CreateIssueModal';
 import { Avatar, Card, EmptyState, Modal, ProgressRing, Skeleton, Spinner, Select } from '@/components/ui';
 import { api, errMsg, invalidate, toast, useApi } from '@/lib/api';
 import { useMe } from '@/components/UserContext';
+import { PRIORITY_OPTIONS } from '@/lib/priorities';
 
-const PRIOS = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
 
 export default function BoardPage({ params }: { params: Promise<{ key: string }> }) {
   const { key } = use(params); const me = useMe(); const { project, assignees } = useProject();
-  const router = useRouter(); const path = usePathname(); const sp = useSearchParams();
-  const selected = sp.get('selected');
+  const [selected, setSel] = useSelectedIssue();
   const { data, mutate, loading } = useApi<{ items: any[] }>(`/api/issues?project=${key}`);
   const { data: sprints, reload: reloadSprints } = useApi<any[]>(project.type === 'scrum' ? `/api/projects/${key}/sprints` : null);
   const { data: users } = useApi<any[]>(`/api/users?project=${key}`);
@@ -46,7 +45,6 @@ export default function BoardPage({ params }: { params: Promise<{ key: string }>
   const typeOptions = useMemo(() => [{ value: '', label: 'All types' }, ...(masters?.types || []).filter((t) => t.key !== 'epic').map((t) => ({ value: t.key, label: t.name }))], [masters]);
   const filtered = assignees.length > 0 || !!q || mine || !!prio || !!type;
 
-  const setSel = (k: string | null) => { const p = new URLSearchParams(sp.toString()); k ? p.set('selected', k) : p.delete('selected'); router.replace(`${path}?${p}`, { scroll: false }); };
   const onChanged = (fn: (l: any[]) => any[]) => mutate({ items: fn(all) });
   const swimlanes = useMemo(() => {
     if (!lanes) return [{ id: 'all', label: '', issues: visible }];
@@ -74,7 +72,7 @@ export default function BoardPage({ params }: { params: Promise<{ key: string }>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-auto"><Search size={15} className="absolute left-3 top-[11px] text-faint" /><input aria-label="Filter board" className="input !h-9 !w-full !pl-9 sm:!w-48" placeholder="Filter issues" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <Select aria-label="Priority filter" className="!w-full sm:!w-36" value={prio} onChange={setPrio} options={[{ value: '', label: 'All priorities' }, ...PRIOS.map((p) => ({ value: p, label: p }))]} />
+        <Select aria-label="Priority filter" className="!w-full sm:!w-36" value={prio} onChange={setPrio} options={[{ value: '', label: 'All priorities' }, ...PRIORITY_OPTIONS]} />
         <Select aria-label="Type filter" className="!w-full sm:!w-32" value={type} onChange={setType} options={typeOptions} />
         <button aria-pressed={mine} onClick={() => setMine(!mine)} className={clsx('btn btn-sm', mine && '!border-[var(--accent)] !bg-[var(--accent-soft)]')}><Avatar user={me} size={18} /> Only my issues</button>
         {view === 'board' && <button aria-pressed={lanes} onClick={() => { setLanes(!lanes); try { localStorage.setItem(`orbit-lanes-${key}`, lanes ? '0' : '1'); } catch { /* ignore */ } }} className={clsx('btn btn-sm', lanes && '!border-[var(--accent)] !bg-[var(--accent-soft)]')}><Users size={14} /> Swimlanes by assignee</button>}

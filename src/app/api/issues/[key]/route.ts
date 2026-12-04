@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRIORITIES } from '@/lib/priorities';
 import { route, AppError } from '@/server/api';
 import mongoose from 'mongoose';
 import { Issue, Comment, Activity, Worklog, User, Project, Sprint, Team } from '@/server/models';
@@ -68,7 +69,7 @@ export const GET = route(async (_req, { user, params }) => {
 
 const patchSchema = z.object({
   summary: z.string().trim().min(3).max(200).optional(), description: z.string().max(20000).optional(),
-  status: z.string().optional(), resolution: z.string().optional(), priority: z.enum(['Highest', 'High', 'Medium', 'Low', 'Lowest']).optional(),
+  status: z.string().optional(), resolution: z.string().optional(), priority: z.enum(PRIORITIES).optional(),
   type: z.string().trim().min(1).max(40).optional(), assigneeId: z.string().nullable().optional(),
   labels: labelList.optional(), components: z.array(z.string()).optional(), fixVersion: z.string().optional(),
   points: z.number().min(0).max(100).nullable().optional(), estimate: z.number().min(0).nullable().optional(),
@@ -103,8 +104,6 @@ export const PATCH = route(async (req, { user, params }) => {
   if ('startDate' in p) p.startDate = p.startDate ? new Date(p.startDate) : undefined;
   if (p.points === null) p.points = undefined;
   if (p.estimate === null) p.estimate = undefined;
-  if (p.sprintId) { const s = await Sprint.findOne({ _id: p.sprintId, projectId: project._id }).lean(); if (!s) throw new AppError(400, 'BAD_SPRINT', 'Sprint not found in this project'); }
-  if (p.epicId) { const e = await Issue.findOne({ _id: p.epicId, projectId: project._id, type: 'epic' }).lean(); if (!e) throw new AppError(400, 'BAD_EPIC', 'Epic not found'); }
   if (p.type === 'epic' && issue.parentId) throw new AppError(400, 'BAD_TYPE', 'A sub-task cannot be converted to an epic');
   return applyIssueUpdate(user, issue, project, p);
 });

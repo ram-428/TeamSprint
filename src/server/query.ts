@@ -4,6 +4,7 @@ import { compile, parse, OqlError, type Resolver } from './oql';
 import { AppError } from './api';
 import { can } from './rbac';
 import type { AuthUser } from './auth';
+import { exactText } from '../lib/text';
 
 /** Attach lightweight assignee/reporter (and team, when set) objects to issues for the UI. */
 export async function hydrate(issues: any[]) {
@@ -21,7 +22,7 @@ export async function hydrate(issues: any[]) {
 /** IDs of projects the user may view. */
 export async function visibleProjectIds(user: AuthUser): Promise<mongoose.Types.ObjectId[]> {
   if (!user.orgId) return [];
-  const ps = await Project.find({ orgId: user.orgId, archived: false }).lean<any[]>();
+  const ps = await Project.find({ orgId: user.orgId, archived: false }).select('orgId members leadId permissionSchemeId').lean<any[]>() /* what can() needs */;
   return ps.filter((p) => can(user, 'project.view', p)).map((p) => p._id);
 }
 
@@ -29,19 +30,19 @@ export function resolver(user: AuthUser): Resolver {
   return {
     userId: user.id,
     user: async (s) => {
-      const u = await User.findOne({ orgId: user.orgId, $or: [{ email: s.toLowerCase() }, { name: new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }] }).select('_id').lean<any>();
+      const u = await User.findOne({ orgId: user.orgId, $or: [{ email: s.toLowerCase() }, { name: exactText(s) }] }).select('_id').lean<any>();
       return u ? String(u._id) : null;
     },
     project: async (s) => {
-      const p = await Project.findOne({ orgId: user.orgId, $or: [{ key: s.toUpperCase() }, { name: new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }] }).select('_id').lean<any>();
+      const p = await Project.findOne({ orgId: user.orgId, $or: [{ key: s.toUpperCase() }, { name: exactText(s) }] }).select('_id').lean<any>();
       return p ? String(p._id) : null;
     },
     sprint: async (s) => {
-      const q: any = s === '__open__' ? { state: 'active' } : { name: new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+      const q: any = s === '__open__' ? { state: 'active' } : { name: exactText(s) };
       return (await Sprint.find({ orgId: user.orgId, ...q }).select('_id').lean<any[]>()).map((x) => String(x._id));
     },
     team: async (s) => {
-      const t = await Team.findOne({ orgId: user.orgId, name: new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }).select('_id').lean<any>();
+      const t = await Team.findOne({ orgId: user.orgId, name: exactText(s) }).select('_id').lean<any>();
       return t ? String(t._id) : null;
     },
   };

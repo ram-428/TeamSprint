@@ -10,7 +10,6 @@ export const kindOf = (k: string): 'types' | 'statuses' => {
   return k;
 };
 export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'item';
-export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a colour');
 export const nameSchema = z.string().trim().min(2, 'Name needs at least 2 characters').max(40, 'Keep the name under 40 characters');
 
 export type TypeDef = { key: string; name: string; color: string; system: boolean; active: boolean; order: number };

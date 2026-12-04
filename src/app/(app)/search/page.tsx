@@ -8,6 +8,7 @@ import { Card, EmptyState, Field, ListSkeleton, Modal, Select, Spinner } from '@
 import { IssueTable } from '@/components/issue/IssueTable';
 import { IssueDrawer } from '@/components/issue/IssueDrawer';
 import { BasicFilterBar, buildOql, isEmptyBasic, SORTS, type BasicState } from '@/components/filters/BasicFilters';
+import { useSelectedIssue } from '@/components/useSelectedIssue';
 
 /** Jira's "Default filters", expressed as Basic filter states. */
 const DEFAULTS: { id: string; label: string; s: BasicState }[] = [
@@ -30,7 +31,7 @@ const FUNCTIONS = ['currentUser()', 'now()', 'openSprints()', 'startOfDay()', 's
 function parseBasic(raw: string | null): BasicState | null { if (!raw) return null; try { return JSON.parse(raw); } catch { return null; } }
 
 function Search() {
-  const router = useRouter(); const sp = useSearchParams(); const selected = sp.get('selected');
+  const router = useRouter(); const sp = useSearchParams(); const [selected, setSel] = useSelectedIssue();
   const urlOql = sp.get('oql');
   const [mode, setMode] = useState<'basic' | 'oql'>(urlOql ? 'oql' : 'basic');
   const [basic, setBasic] = useState<BasicState>(() => parseBasic(sp.get('f')) ?? DEFAULTS[0].s);
@@ -75,7 +76,6 @@ function Search() {
     if (m === 'oql') { setOql(basicOql); syncUrl({ oql: basicOql }); setMode('oql'); }
     else { setTitle(null); setMode('basic'); setBasic((b) => ({ ...b })); }
   };
-  const setSel = (k: string | null) => { const p = new URLSearchParams(sp.toString()); k ? p.set('selected', k) : p.delete('selected'); router.replace(`/search?${p}`, { scroll: false }); };
   async function copyLink() { try { await navigator.clipboard.writeText(window.location.href); toast.success('Filter link copied'); } catch { toast.error('Could not copy the link'); } }
   async function saveFilter() { setBusy(true); try { await api('/api/filters', { body: { name, oql: applied || oql, shared } }); toast.success('Filter saved'); setSave(false); setTitle(name); setName(''); reloadFilters(); } catch (e) { toast.error(e instanceof ApiError && e.fields ? Object.values(e.fields)[0] : errMsg(e)); } finally { setBusy(false); } }
 

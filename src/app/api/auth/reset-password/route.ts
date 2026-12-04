@@ -3,11 +3,12 @@ import mongoose from 'mongoose';
 import { route, AppError, audit } from '@/server/api';
 import { User } from '@/server/models';
 import { compare, hash, verifySession } from '@/server/auth';
+import { newPassword } from '@/server/validators';
 
 const schema = z.object({
   challenge: z.string().min(10),
   code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
-  password: z.string().min(10, 'Use at least 10 characters').regex(/[A-Z]/, 'Add an uppercase letter').regex(/[0-9]/, 'Add a number'),
+  password: newPassword,
 });
 
 /** Step 2 of "forgot password": checks the emailed code and sets the new password. Does not sign the user in. */

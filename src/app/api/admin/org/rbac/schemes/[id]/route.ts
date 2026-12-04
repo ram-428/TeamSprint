@@ -3,8 +3,8 @@ import { route, AppError, audit, targetOrg, oid } from '@/server/api';
 import { PermissionScheme, Project } from '@/server/models';
 import { orgRoles, reloadAccess } from '@/server/access';
 import { PERMISSION_KEYS, PERMISSIONS } from '@/lib/permissions';
+import { exactText } from '@/lib/text';
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const grant = z.object({ perm: z.string(), holder: z.enum(['role', 'lead']), value: z.string().optional(), own: z.boolean().optional() });
 const patchSchema = z.object({
   name: z.string().trim().min(2, 'Name needs at least 2 characters').max(60).optional(), description: z.string().trim().max(300).optional(),
@@ -16,7 +16,7 @@ export const PATCH = route(async (req, { user, params }) => {
   const b = patchSchema.parse(await req.json());
   const s = await PermissionScheme.findOne({ _id: oid(params.id), orgId });
   if (!s) throw new AppError(404, 'NOT_FOUND', 'Permission scheme not found');
-  if (b.name && b.name.toLowerCase() !== s.name.toLowerCase() && (await PermissionScheme.exists({ orgId, _id: { $ne: s._id }, name: new RegExp(`^${escapeRe(b.name)}$`, 'i') })))
+  if (b.name && b.name.toLowerCase() !== s.name.toLowerCase() && (await PermissionScheme.exists({ orgId, _id: { $ne: s._id }, name: exactText(b.name) })))
     throw new AppError(409, 'DUPLICATE', 'A scheme with that name exists', { name: 'Already exists' });
   if (b.grants) {
     const roles = new Set((await orgRoles(orgId)).map((r: any) => r.key));

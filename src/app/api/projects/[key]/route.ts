@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hexColor } from '@/server/validators';
+import { OBJECT_ID } from '@/lib/text';
 import { route, AppError, audit } from '@/server/api';
 import { Project, User, Issue, PermissionScheme } from '@/server/models';
 import { loadProject, requirePerm } from '@/server/domain';
@@ -17,11 +18,11 @@ export const GET = route(async (_req, { user, params }) => {
 
 const patchSchema = z.object({
   name: z.string().min(2).max(60).optional(), description: z.string().max(500).optional(), color: hexColor.optional(), icon: z.string().max(40).optional(),
-  visibility: z.enum(['private', 'org']).optional(), leadId: z.string().regex(/^[0-9a-f]{24}$/i, 'Select a project member').optional(), archived: z.boolean().optional(),
+  visibility: z.enum(['private', 'org']).optional(), leadId: z.string().regex(OBJECT_ID, 'Select a project member').optional(), archived: z.boolean().optional(),
   components: z.array(z.string()).optional(), wip: z.record(z.string(), z.number().int().min(0)).optional(),
   versions: z.array(z.object({ id: z.string(), name: z.string(), releaseDate: z.string().optional(), released: z.boolean().optional() })).optional(),
   starred: z.boolean().optional(),
-  permissionSchemeId: z.string().regex(/^[0-9a-f]{24}$/i).nullable().optional(), // null = org default
+  permissionSchemeId: z.string().regex(OBJECT_ID).nullable().optional(), // null = org default
 });
 
 export const PATCH = route(async (req, { user, params }) => {

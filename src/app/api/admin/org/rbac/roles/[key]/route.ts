@@ -3,16 +3,16 @@ import { route, AppError, audit, targetOrg } from '@/server/api';
 import { PermissionScheme, Project, ProjectRoleMaster } from '@/server/models';
 import { reloadAccess } from '@/server/access';
 import { nameSchema } from '@/server/masters';
+import { exactText } from '@/lib/text';
 
 const patchSchema = z.object({ name: nameSchema.optional(), description: z.string().trim().max(200).optional() });
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const PATCH = route(async (req, { user, params }) => {
   const orgId = targetOrg(user, req);
   const b = patchSchema.parse(await req.json());
   const r = await ProjectRoleMaster.findOne({ orgId, key: params.key });
   if (!r) throw new AppError(404, 'NOT_FOUND', 'Role not found');
-  if (b.name && b.name.toLowerCase() !== r.name.toLowerCase() && (await ProjectRoleMaster.exists({ orgId, key: { $ne: r.key }, name: new RegExp(`^${escapeRe(b.name)}$`, 'i') })))
+  if (b.name && b.name.toLowerCase() !== r.name.toLowerCase() && (await ProjectRoleMaster.exists({ orgId, key: { $ne: r.key }, name: exactText(b.name) })))
     throw new AppError(409, 'DUPLICATE', 'That role already exists', { name: 'Already exists' });
   if (b.name) r.name = b.name; if (b.description !== undefined) r.description = b.description;
   await r.save(); await audit({ ...user, orgId }, 'rbac.role_updated', r.name, b);

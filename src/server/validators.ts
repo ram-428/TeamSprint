@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { AppError } from './api';
+import { PRIORITIES } from '../lib/priorities';
 
-const PRIORITIES = ['Highest', 'High', 'Medium', 'Low', 'Lowest'] as const;
 
 /** Shared field rules, so every route validates the same field the same way. */
 
 /** `#rrggbb` colour. */
 export const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a colour');
+
+/** A new password (register, reset, change). */
+export const newPassword = z.string().min(10, 'Use at least 10 characters').regex(/[A-Z]/, 'Add an uppercase letter').regex(/[0-9]/, 'Add a number');
 
 /** A date sent as text. Empty text is allowed (it clears the date). */
 export const dateText = z.string().refine((v) => v === '' || !Number.isNaN(Date.parse(v)), 'Enter a valid date');

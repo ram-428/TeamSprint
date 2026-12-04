@@ -5,12 +5,12 @@ import { Sparkles } from 'lucide-react';
 import { Modal, Field, Select, Spinner } from '../ui';
 import { api, ApiError, errMsg, invalidate, toast, useApi } from '@/lib/api';
 import { parseCapture } from '@/lib/capture';
+import { PRIORITY_OPTIONS } from '@/lib/priorities';
 import { HIDDEN_FROM_PICKERS } from '@/lib/issueTypes';
 import { AttachmentPicker } from '../Attachments';
 import { TeamPicker } from '../TeamPicker';
 import type { Attachment } from '@/lib/attachments';
 
-const PRIOS = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
 
 export function CreateIssueModal({ open, onClose, projectKey, defaults, onCreated }: { open: boolean; onClose: () => void; projectKey?: string; defaults?: Record<string, any>; onCreated?: (key: string) => void }) {
   const router = useRouter();
@@ -78,7 +78,7 @@ export function CreateIssueModal({ open, onClose, projectKey, defaults, onCreate
         <Field label="Description"><textarea className="input min-h-[110px]" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Add context, acceptance criteria, links… Markdown supported (**bold**, `code`, - [ ] checklist)" aria-label="Description" /></Field>
         <Field label={`Attachments${atts.length ? ` (${atts.length})` : ''}`} hint="Add photos, videos and documents. Files upload as soon as you pick them."><AttachmentPicker compact files={atts} onUploaded={(a) => setAtts((x) => [...x, ...a])} onRemove={(a) => setAtts((x) => x.filter((y) => y.id !== a.id))} disabled={busy} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Priority"><Select value={f.priority} onChange={(v) => setF({ ...f, priority: v })} options={PRIOS.map((p) => ({ value: p, label: p }))} aria-label="Priority" /></Field>
+          <Field label="Priority"><Select value={f.priority} onChange={(v) => setF({ ...f, priority: v })} options={PRIORITY_OPTIONS} aria-label="Priority" /></Field>
           <Field label="Assignee"><Select value={f.assigneeId} onChange={(v) => setF({ ...f, assigneeId: v })} options={[{ value: '', label: 'Unassigned' }, ...(users || []).map((u) => ({ value: u._id, label: u.name }))]} aria-label="Assignee" /></Field>
           <Field label="Status" error={errs.status}><Select value={f.status} onChange={(v) => setF({ ...f, status: v })} options={statusOptions.length ? statusOptions : [{ value: f.status, label: 'Loading…' }]} aria-label="Status" /></Field>
           <Field label="Due date"><input type="date" className="input" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} aria-label="Due date" /></Field>
