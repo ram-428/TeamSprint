@@ -43,6 +43,16 @@ export function route(handler: Handler, opts: { auth?: boolean } = {}) {
         const fields = Object.fromEntries(e.issues.map((i) => [i.path.join('.'), i.message]));
         return NextResponse.json({ ok: false, error: { code: 'VALIDATION', message: 'Please check the highlighted fields', fields } }, { status: 422 });
       }
+      // A unique index rejected the write (for example two invites of the same email at once). Say which field, instead of a generic 500.
+      const dup = e as { code?: number; keyValue?: Record<string, unknown>; keyPattern?: Record<string, unknown> };
+      if (dup?.code === 11000) {
+        const key = dup.keyPattern || dup.keyValue || {};
+        const sameOrg = Object.prototype.hasOwnProperty.call(key, 'orgId');
+        const field = Object.keys(key).find((k) => k !== 'orgId') || 'email';
+        const fields = { [field]: sameOrg && field === 'email' ? 'Already a member' : field === 'email' ? 'Already registered' : 'Already used' };
+        const message = sameOrg && field === 'email' ? 'This person is already a member of this organization' : field === 'email' ? 'This email is already in use' : 'That value is already in use';
+        return NextResponse.json({ ok: false, error: { code: 'CONFLICT', message, fields } }, { status: 409 });
+      }
       console.error('[api]', e);
       return NextResponse.json({ ok: false, error: { code: 'INTERNAL', message: 'Something went wrong' } }, { status: 500 });
     }

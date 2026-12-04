@@ -22,7 +22,7 @@ export const PATCH = route(async (req, { user, params }) => {
   if (String(u._id) === user.id && b.status === 'deactivated') throw new AppError(400, 'SELF', 'You cannot demote or deactivate yourself');
   if (u.role === 'org_admin' && b.status === 'deactivated' && (await User.countDocuments({ orgId, role: 'org_admin', status: 'active' })) <= 1)
     throw new AppError(400, 'LAST_ADMIN', 'The organization needs at least one admin');
-  if (b.email && b.email.toLowerCase() !== u.email) { await assertEmailFree(b.email, undefined, { exceptId: u._id }); u.email = b.email.toLowerCase(); u.tokenVersion = (u.tokenVersion || 0) + 1; }
+  if (b.email && b.email.toLowerCase() !== u.email) { await assertEmailFree(b.email, undefined, { exceptId: u._id, orgId }); u.email = b.email.toLowerCase(); u.tokenVersion = (u.tokenVersion || 0) + 1; }
   if (b.name) u.name = b.name;
   if (b.role) u.role = b.role;
   if (b.title !== undefined) u.title = b.title;

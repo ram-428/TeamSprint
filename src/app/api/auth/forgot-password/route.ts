@@ -19,15 +19,19 @@ export const POST = route(async (req) => {
   const dev = process.env.NODE_ENV !== 'production';
   if (!smtpConfigured() && !dev) throw new AppError(503, 'MAIL_UNAVAILABLE', 'Password reset by email is not available right now. Contact your administrator.');
 
-  const u = await User.findOne({ email: email.toLowerCase() });
-  if (!u) throw new AppError(404, 'NO_ACCOUNT', 'No account found with this email', { email: 'No account found with this email' });
-  if (u.status !== 'active') throw new AppError(403, 'SUSPENDED', 'This account is suspended. Contact your administrator.');
+  // One email can have an account in several organizations; a single code resets all the active ones.
+  const accounts = await User.find({ email: email.toLowerCase() });
+  if (!accounts.length) throw new AppError(404, 'NO_ACCOUNT', 'No account found with this email', { email: 'No account found with this email' });
+  const active = accounts.filter((x) => x.status === 'active');
+  if (!active.length) throw new AppError(403, 'SUSPENDED', 'This account is suspended. Contact your administrator.');
+  const u = active[0];
   {
     // resend cooldown: otpExpires - TTL is when the last code was sent
     const sentAt = u.otpExpires ? +u.otpExpires - TTL : 0;
     if (Date.now() - sentAt < COOLDOWN) throw new AppError(429, 'TOO_SOON', `Please wait ${Math.ceil((COOLDOWN - (Date.now() - sentAt)) / 1000)}s before requesting another code.`);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    u.otpHash = await hash(code); u.otpExpires = new Date(Date.now() + TTL); u.otpTries = 0; await u.save();
+    const otpHash = await hash(code);
+    for (const x of active) { x.otpHash = otpHash; x.otpExpires = new Date(Date.now() + TTL); x.otpTries = 0; await x.save(); }
     if (dev) console.log(`[dev] password reset code for ${u.email}: ${code}`);
     if (smtpConfigured()) {
       try { await sendResetCode(u.email, u.name || 'there', code, siteUrl(req)); }

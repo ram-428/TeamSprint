@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { TestProject } from 'vitest/node';
 
@@ -8,7 +9,9 @@ declare module 'vitest' { export interface ProvidedContext { mongoUri: string } 
 function installedMongod(): string | undefined {
   const root = 'C:/Program Files/MongoDB/Server';
   if (process.platform !== 'win32' || !fs.existsSync(root)) return undefined;
-  return fs.readdirSync(root).sort((a, b) => parseFloat(b) - parseFloat(a)).map((v) => `${root}/${v}/bin/mongod.exe`).find((p) => fs.existsSync(p));
+  // Only use one that actually starts: some versions crash on older Windows builds, and then a download is the better choice.
+  const runs = (p: string) => fs.existsSync(p) && spawnSync(p, ['--version'], { timeout: 15000 }).status === 0;
+  return fs.readdirSync(root).sort((a, b) => parseFloat(b) - parseFloat(a)).map((v) => `${root}/${v}/bin/mongod.exe`).find(runs);
 }
 
 /** Starts one throw-away MongoDB (random port, temporary folder) for the whole test run. */

@@ -31,16 +31,29 @@ async function resolveUri(): Promise<string> {
 }
 
 export async function connectDB() {
-  if (cache.conn) return cache.conn;
-  if (!cache.promise) {
-    cache.promise = resolveUri().then((uri) => mongoose.connect(uri, { dbName: process.env.MONGODB_DB || 'team-sprint', serverSelectionTimeoutMS: 15000, maxPoolSize: 20, minPoolSize: 4, retryReads: true }));
+  if (!cache.conn) {
+    if (!cache.promise) {
+      cache.promise = resolveUri().then((uri) => mongoose.connect(uri, { dbName: process.env.MONGODB_DB || 'team-sprint', serverSelectionTimeoutMS: 15000, maxPoolSize: 20, minPoolSize: 4, retryReads: true }));
+    }
+    cache.conn = await cache.promise;
   }
-  cache.conn = await cache.promise;
-  // One-time data migrations, run once per server process after the first connection.
-  const gm = globalThis as unknown as { __orbitMigrated?: Promise<void> };
-  gm.__orbitMigrated ??= import('./migrate').then(async (m) => { const r = await m.migrateStatuses(); if (r.migrated) console.log(`[migrate] moved ${r.migrated} of ${r.total} projects to the shared statuses`); }).catch((e) => { console.error('[migrate] status migration failed', e); });
-  await gm.__orbitMigrated;
+  // Still runs when this process connected earlier: a hot reload keeps the connection but must apply new migrations.
+  await runMigrations();
   return cache.conn;
+}
+
+/** Runs once per process, and again after the migration set changes, even if the database was already connected. */
+function runMigrations() {
+  const gm = globalThis as unknown as { __orbitMig?: { v: number; p: Promise<void> } };
+  // Bump `v` when a new migration must run on servers that already finished an older set.
+  if (gm.__orbitMig?.v === 3) return gm.__orbitMig.p;
+  const p = import('./migrate').then(async (m) => {
+    try { const r = await m.migrateStatuses(); if (r.migrated) console.log(`[migrate] moved ${r.migrated} of ${r.total} projects to the shared statuses`); } catch (e) { console.error('[migrate] status migration failed', e); }
+    try { if (await m.migrateEmailIndex()) console.log('[migrate] emails are now unique per organization'); }
+    catch (e) { console.error('[migrate] email index migration failed', e); gm.__orbitMig = undefined; }
+  });
+  gm.__orbitMig = { v: 3, p };
+  return p;
 }
 
 export async function closeDB() {

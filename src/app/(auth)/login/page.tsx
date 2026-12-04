@@ -18,6 +18,7 @@ function LoginForm() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false); const [ok, setOk] = useState(false); const [error, setError] = useState(''); const [fields, setFields] = useState<Record<string, string>>({});
   const [word, setWord] = useState(0); const [caps, setCaps] = useState(false);
+  const [orgs, setOrgs] = useState<{ orgId: string; name: string }[] | null>(null); // set when the same email + password belongs to several organizations
   useEffect(() => { router.prefetch('/dashboard'); }, [router]);
   useEffect(() => { const t = setInterval(() => setWord((w) => (w + 1) % WORDS.length), 2200); return () => clearInterval(t); }, []);
 
@@ -29,10 +30,11 @@ function LoginForm() {
   const wrap = useRef<HTMLDivElement>(null);
   const onMove = (e: React.PointerEvent) => { const r = wrap.current?.getBoundingClientRect(); if (!r) return; mx.set(((e.clientX - r.left) / r.width) * 2 - 1); my.set(((e.clientY - r.top) / r.height) * 2 - 1); };
 
-  async function submit(e?: React.FormEvent, creds?: { email: string; password: string }) {
-    e?.preventDefault(); setBusy(true); setError(''); setFields({});
+  async function submit(e?: React.FormEvent, creds?: { email: string; password: string; orgId?: string }) {
+    e?.preventDefault(); setBusy(true); setError(''); setFields({}); setOrgs(null);
     try {
-      const r = await api<{ platformRole: string }>('/api/auth/login', { body: creds || { email, password } });
+      const r = await api<{ platformRole: string; chooseOrg?: { orgId: string; name: string }[] }>('/api/auth/login', { body: creds || { email, password } });
+      if (r.chooseOrg) { setOrgs(r.chooseOrg); setBusy(false); return; }
       setOk(true);
       const next = sp.get('next'); const to = next && next.startsWith('/') ? next : r.platformRole === 'super_admin' ? '/admin/platform' : '/dashboard';
       router.prefetch(to); setTimeout(() => { router.replace(to); router.refresh(); }, 650);
@@ -77,6 +79,7 @@ function LoginForm() {
             <motion.h2 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="text-[24px] font-semibold tracking-tight">Sign in to your account</motion.h2>
             <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mb-6 mt-1.5 text-[14px] text-muted">Enter your work email and password to access your workspace.</motion.p>
             <form onSubmit={submit} className="space-y-4" noValidate>
+              {orgs && <div role="group" aria-label="Choose organization" className="rounded-xl border border-[var(--border)] p-3"><p className="mb-2 text-[13.5px] text-muted">This email has an account in more than one organization. Which one do you want to open?</p><div className="flex flex-col gap-2">{orgs.map((o) => <button key={o.orgId} type="button" className="btn justify-start" disabled={busy} onClick={() => submit(undefined, { email, password, orgId: o.orgId })}>{o.name}</button>)}</div></div>}
               {sp.get('reset') && !error && <div role="status" className="rounded-xl border border-success/40 bg-success/10 px-3.5 py-2.5 text-[13.5px] text-success">Password updated. Sign in with your new password.</div>}
               <AnimatePresence>{error && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto', x: [0, -7, 7, -5, 5, 0] }} exit={{ opacity: 0, height: 0 }} role="alert" className="overflow-hidden rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[13.5px] text-danger">{error}</motion.div>}</AnimatePresence>
               {[

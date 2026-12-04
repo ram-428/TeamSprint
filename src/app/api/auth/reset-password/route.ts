@@ -21,10 +21,17 @@ export const POST = route(async (req) => {
   if (!u || u.status !== 'active' || !u.otpHash || !u.otpExpires || u.otpExpires < new Date()) throw invalid;
   if ((u.otpTries || 0) >= 5) { u.otpHash = undefined; u.otpExpires = undefined; await u.save(); throw new AppError(429, 'TOO_MANY', 'Too many wrong codes. Please request a new one.'); }
   if (!(await compare(code, u.otpHash))) { u.otpTries = (u.otpTries || 0) + 1; await u.save(); throw invalid; }
-  u.passwordHash = await hash(password);
-  u.tokenVersion = (u.tokenVersion || 0) + 1; // signs out every existing session
-  u.otpHash = undefined; u.otpExpires = undefined; u.otpTries = 0; u.failed = 0; u.lockUntil = undefined;
-  await u.save();
-  await audit({ id: String(u._id), orgId: u.orgId ? String(u.orgId) : null } as any, 'auth.password_reset', u.email);
+  // The emailed code resets every active account that uses this email (one per organization), all with the same new password.
+  const passwordHash = await hash(password);
+  const siblings = await User.find({ email: u.email, status: 'active', _id: { $ne: u._id }, otpHash: { $exists: true }, otpExpires: { $gt: new Date() } });
+  const toReset = [u];
+  for (const x of siblings) if (await compare(code, x.otpHash)) toReset.push(x);
+  for (const x of toReset) {
+    x.passwordHash = passwordHash;
+    x.tokenVersion = (x.tokenVersion || 0) + 1; // signs out every existing session
+    x.otpHash = undefined; x.otpExpires = undefined; x.otpTries = 0; x.failed = 0; x.lockUntil = undefined;
+    await x.save();
+    await audit({ id: String(x._id), orgId: x.orgId ? String(x.orgId) : null } as any, 'auth.password_reset', x.email);
+  }
   return { done: true };
 }, { auth: false });

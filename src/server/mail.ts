@@ -6,6 +6,8 @@ let tx: Transporter | null = null;
 const transport = () => (tx ||= nodemailer.createTransport({
   host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: Number(process.env.SMTP_PORT) === 465,
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  // Fail fast instead of hanging the request (an invite that times out would leave the account created but the admin seeing an error).
+  connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 12000,
 }));
 
 /** The live site. Every email links here, so invitees always get a working link (also when the mail is sent from a local or preview run). */
