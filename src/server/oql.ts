@@ -3,6 +3,9 @@
  *   project = ACME AND assignee = currentUser() AND status IN ("In Progress","QA") AND created >= -7d ORDER BY updated DESC
  * tokenizer → recursive-descent parser → AST → whitelisted Mongo filter (never passes raw user objects to Mongo).
  */
+import { escapeRe } from '../lib/text';
+import { PRIORITIES } from '../lib/priorities';
+
 export type Tok = { t: 'str' | 'id' | 'num' | 'op' | 'lp' | 'rp' | 'comma'; v: string };
 export type Node =
   | { k: 'and'; l: Node; r: Node }
@@ -133,7 +136,7 @@ const FIELD: Record<string, string> = {
   component: 'components', fixversion: 'fixVersion', summary: 'summary', description: 'description',
 };
 const DATE_FIELDS = new Set(['createdAt', 'updatedAt', 'dueDate', 'resolvedAt']);
-const PRIORITY_ORDER = ['Lowest', 'Low', 'Medium', 'High', 'Highest'];
+const PRIORITY_ORDER: string[] = [...PRIORITIES].reverse(); // lowest first
 export const SORT_FIELD: Record<string, string> = { ...FIELD, rank: 'rank', assignee: 'assigneeId', reporter: 'reporterId' };
 
 function relDate(v: string): Date | null {
@@ -142,7 +145,6 @@ function relDate(v: string): Date | null {
   const n = +m[1]; const unit = { d: 864e5, w: 6048e5, h: 36e5, m: 6e4 }[m[2] as 'd'];
   return new Date(Date.now() + n * unit);
 }
-function escapeRe(s: string) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 async function scalar(v: Val, r: Resolver, field: string): Promise<any> {
   if (v.kind === 'fn') {

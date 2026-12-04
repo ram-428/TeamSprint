@@ -2,7 +2,9 @@ import { z } from 'zod';
 import mongoose from 'mongoose';
 import { route, AppError, audit, forbidden, notFound } from '@/server/api';
 import { Team, Issue } from '@/server/models';
-import { canManageTeam, cleanMemberIds, cleanProjectIds, teamColorSchema, teamNameSchema } from '@/server/teams';
+import { canManageTeam, cleanMemberIds, cleanProjectIds, teamNameSchema } from '@/server/teams';
+import { hexColor } from '@/server/validators';
+import { exactText } from '@/lib/text';
 import type { AuthUser } from '@/server/auth';
 
 async function load(user: AuthUser, id: string) {
@@ -13,7 +15,7 @@ async function load(user: AuthUser, id: string) {
 }
 
 const patchSchema = z.object({
-  name: teamNameSchema.optional(), description: z.string().trim().max(500).optional(), color: teamColorSchema.optional(),
+  name: teamNameSchema.optional(), description: z.string().trim().max(500).optional(), color: hexColor.optional(),
   memberIds: z.array(z.string()).max(500).optional(), leadId: z.string().nullish(),
   projectIds: z.array(z.string()).max(200).optional(),
   join: z.boolean().optional(), // any non-guest may join/leave a team themselves
@@ -33,7 +35,7 @@ export const PATCH = route(async (req, { user, params }) => {
   }
   if (!canManageTeam(user, t)) throw forbidden('Only the team lead, its creator or an org admin can edit this team');
   if (d.name && d.name.toLowerCase() !== String(t.name).toLowerCase()) {
-    const dup = await Team.exists({ orgId: user.orgId, _id: { $ne: t._id }, name: new RegExp(`^${d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+    const dup = await Team.exists({ orgId: user.orgId, _id: { $ne: t._id }, name: exactText(d.name) });
     if (dup) throw new AppError(409, 'DUPLICATE', 'A team with that name already exists', { name: 'Already exists' });
   }
   if (d.name !== undefined) t.name = d.name;

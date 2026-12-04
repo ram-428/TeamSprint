@@ -1,6 +1,6 @@
 'use client';
 import { use, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSelectedIssue } from '@/components/useSelectedIssue';
 import { DndContext, DragOverlay, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCorners, useDroppable, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -52,7 +52,7 @@ function Section({ id, title, sub, keys, children, header, collapsed }: { id: st
 
 export default function BacklogPage({ params }: { params: Promise<{ key: string }> }) {
   const { key } = use(params); const { project, assignees } = useProject(); const ab = project.abilities;
-  const router = useRouter(); const path = usePathname(); const sp = useSearchParams(); const selected = sp.get('selected');
+  const [selected, setSel] = useSelectedIssue();
   const { data, mutate, loading } = useApi<{ items: any[] }>(`/api/issues?project=${key}`);
   const { data: sprints, reload: reloadSprints, loading: sl } = useApi<any[]>(`/api/projects/${key}/sprints`);
   const [secs, setSecs] = useState<Record<string, string[]>>({}); const [active, setActive] = useState<string | null>(null); const dragging = useRef(false);
@@ -101,7 +101,6 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
     catch (err) { mutate({ items: all.map((i) => (i.key === key_ ? { ...i, ...prev } : i)) }); setSecs(build()); toast.error(errMsg(err)); }
   };
 
-  const setSel = (k: string | null) => { const p = new URLSearchParams(sp.toString()); k ? p.set('selected', k) : p.delete('selected'); router.replace(`${path}?${p}`, { scroll: false }); };
   const stats = (ks: string[]) => { const is = ks.map((k) => byKey.get(k)).filter(Boolean); const pts = (c: string) => is.filter((i) => i.statusCategory === c).reduce((a, i) => a + (i.points || 0), 0); return { total: is.reduce((a, i) => a + (i.points || 0), 0), todo: pts('todo'), prog: pts('inprogress'), done: pts('done') }; };
   const closed = (sprints || []).filter((s) => s.state === 'closed' && s.completed);
   const avgVelocity = closed.length ? Math.round(closed.slice(-3).reduce((a, s) => a + s.completed, 0) / Math.min(3, closed.length)) : 0;
@@ -128,13 +127,14 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
   const toggleAll = (list: string[]) => { const all_ = list.length > 0 && list.every((k) => sel.includes(k)); setSel_((c) => (all_ ? c.filter((k) => !list.includes(k)) : Array.from(new Set([...c, ...list])))); };
   const SelectAll = ({ list }: { list: string[] }) => canBulk && list.length > 0 ? <input type="checkbox" aria-label="Select all in section" title="Select all" className="h-4 w-4 cursor-pointer accent-[var(--accent)]" checked={list.every((k) => sel.includes(k))} ref={(el) => { if (el) el.indeterminate = list.some((k) => sel.includes(k)) && !list.every((k) => sel.includes(k)); }} onChange={() => toggleAll(list)} /> : null;
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSel_([]); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
+  const bulkPatch = (keys: string[], patch: Record<string, unknown>) => api<{ succeeded: number; results: { ok: boolean; error?: string }[] }>('/api/issues/bulk', { body: { keys, patch } });
   async function moveSelected(dest: string) {
     if (!dest || !selected_.length) return; const sprintId = dest === 'backlog' ? null : dest;
     const keys = selected_.filter((k) => String(byKey.get(k)?.sprintId ?? '') !== String(sprintId ?? ''));
     if (!keys.length) { toast.info('Selected issues are already there'); return; }
     setMoving(true);
     try {
-      const r = await api<{ succeeded: number; results: { ok: boolean; error?: string }[] }>('/api/issues/bulk', { body: { keys, patch: { sprintId } } });
+      const r = await bulkPatch(keys, { sprintId });
       const name = sprintId ? planning.find((s) => String(s._id) === sprintId)?.name : 'Backlog';
       const failed = keys.length - r.succeeded;
       failed ? toast.error(`Moved ${r.succeeded}, ${failed} failed: ${r.results.find((x) => !x.ok)?.error ?? ''}`) : toast.success(`Moved ${r.succeeded} issue${r.succeeded === 1 ? '' : 's'} to ${name}`);
@@ -149,7 +149,7 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
     if (!keys.length) { toast.info(target ? 'Selected issues are already in that epic' : 'Selected issues have no epic'); return; }
     setMoving(true);
     try {
-      const r = await api<{ succeeded: number; results: { ok: boolean; error?: string }[] }>('/api/issues/bulk', { body: { keys, patch: { epicId: target } } });
+      const r = await bulkPatch(keys, { epicId: target });
       const failed = keys.length - r.succeeded; const n = `${r.succeeded} issue${r.succeeded === 1 ? '' : 's'}`;
       const name = target ? epics.find((e) => e._id === target)?.summary : null;
       failed ? toast.error(`Updated ${r.succeeded}, ${failed} failed: ${r.results.find((x) => !x.ok)?.error ?? ''}`) : toast.success(name ? `Added ${n} to epic “${name}”` : `Removed ${n} from their epic`);
@@ -219,7 +219,7 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
         )}
       </AnimatePresence>
       {!loading && all.length === 0 &&<Card className="mt-4"><EmptyState title="No issues yet" text="Create issues and drag them into sprints." /></Card>}
-      <StartSprint sprint={startFor} onClose={() => setStartFor(null)} projectKey={key} count={startFor ? (secs[startFor._id] || []).length : 0} onDone={() => { reloadSprints(); mutate(); }} />
+      <StartSprint sprint={startFor} onClose={() => setStartFor(null)} count={startFor ? (secs[startFor._id] || []).length : 0} onDone={() => { reloadSprints(); mutate(); }} />
       <ConfirmDialog open={!!delFor} onClose={() => setDelFor(null)} danger title="Delete sprint?" confirmLabel="Delete" message="Issues in this sprint move back to the backlog." onConfirm={async () => { try { await api(`/api/sprints/${delFor._id}`, { method: 'PATCH', body: { action: 'delete' } }); setDelFor(null); reloadSprints(); mutate(); } catch (e) { toast.error(errMsg(e)); } }} />
       <IssueDrawer issueKey={selected} onClose={() => setSel(null)} />
       <CreateIssueModal open={!!create} onClose={() => setCreate(null)} projectKey={key} onCreated={() => mutate()} />
@@ -227,22 +227,57 @@ export default function BacklogPage({ params }: { params: Promise<{ key: string 
   );
 }
 
-function StartSprint({ sprint, onClose, count, projectKey, onDone }: { sprint: any; onClose: () => void; count: number; projectKey: string; onDone: () => void }) {
-  const [name, setName] = useState(''); const [goal, setGoal] = useState(''); const [weeks, setWeeks] = useState(2); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  useEffect(() => { if (sprint) { setName(sprint.name); setGoal(sprint.goal || ''); setErr(''); } }, [sprint]);
+function dateInputValue(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function StartSprint({ sprint, onClose, count, onDone }: { sprint: any; onClose: () => void; count: number; onDone: () => void }) {
+  const [name, setName] = useState('');
+  const [goal, setGoal] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!sprint) return;
+    const today = new Date();
+    const defaultEnd = new Date(today);
+    defaultEnd.setDate(today.getDate() + 13);
+    setName(sprint.name);
+    setGoal(sprint.goal || '');
+    setStartDate(dateInputValue(today));
+    setEndDate(dateInputValue(defaultEnd));
+    setErr('');
+  }, [sprint]);
   async function go() {
     setBusy(true); setErr('');
-    try { const start = new Date(); const end = new Date(+start + weeks * 7 * 864e5); await api(`/api/sprints/${sprint._id}`, { method: 'PATCH', body: { action: 'start', name, goal, startDate: start.toISOString(), endDate: end.toISOString() } }); invalidate('/api/'); toast.success(`${name} started 🚀`); onClose(); onDone(); }
-    catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try {
+      const start = new Date(`${startDate}T00:00:00`);
+      const end = new Date(`${endDate}T23:59:59.999`);
+      await api(`/api/sprints/${sprint._id}`, {
+        method: 'PATCH',
+        body: { action: 'start', name, goal, startDate: start.toISOString(), endDate: end.toISOString() },
+      });
+      invalidate('/api/');
+      toast.success(`${name} started 🚀`);
+      onClose();
+      onDone();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   }
-  void projectKey;
   return (
-    <Modal open={!!sprint} onClose={onClose} title="Start sprint" width={500} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{busy && <Spinner />}Start</button></>}>
-      <p className="mb-4 text-muted">{count} issues will be included in this sprint.</p>
-      <div className="space-y-4">{err && <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}</div>}
+    <Modal open={!!sprint} onClose={onClose} title="Start sprint" width={500} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" type="submit" form="start-sprint-form" disabled={busy}>{busy && <Spinner />}Start</button></>}>
+      <form id="start-sprint-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) void go(); }}>
+        <p className="text-muted">{count} issues will be included in this sprint.</p>
+        {err && <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}</div>}
         <Field label="Sprint name"><input placeholder="e.g. ACME Sprint 7" className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Sprint name" /></Field>
-        <Field label="Duration"><div className="flex gap-2">{[1, 2, 3, 4].map((w) => <button key={w} onClick={() => setWeeks(w)} className={clsx('btn flex-1', weeks === w && '!border-[var(--accent)] !bg-[var(--accent-soft)]')}>{w} week{w > 1 && 's'}</button>)}</div></Field>
-        <Field label="Sprint goal"><textarea className="input" rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What do we want to achieve?" aria-label="Sprint goal" /></Field></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Start date"><input type="date" className="input" value={startDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Start date" required /></Field>
+          <Field label="End date"><input type="date" className="input" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} aria-label="End date" required /></Field>
+        </div>
+        <Field label="Sprint goal"><textarea className="input" rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="What do we want to achieve?" aria-label="Sprint goal" /></Field>
+      </form>
     </Modal>
   );
 }

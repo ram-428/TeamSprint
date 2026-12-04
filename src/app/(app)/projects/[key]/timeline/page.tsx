@@ -1,6 +1,6 @@
 'use client';
 import { use, useMemo, useState } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSelectedIssue } from '@/components/useSelectedIssue';
 import { motion } from 'framer-motion';
 import { useProject } from '@/components/ProjectContext';
 import { useApi } from '@/lib/api';
@@ -10,7 +10,7 @@ import { IssueDrawer } from '@/components/issue/IssueDrawer';
 const DAY = 864e5;
 export default function TimelinePage({ params }: { params: Promise<{ key: string }> }) {
   const { key } = use(params); const { project } = useProject();
-  const router = useRouter(); const path = usePathname(); const sp = useSearchParams(); const selected = sp.get('selected');
+  const [selected, setSel] = useSelectedIssue();
   const { data } = useApi<{ items: any[] }>(`/api/issues?project=${key}`);
   const { data: sprints } = useApi<any[]>(project.type === 'scrum' ? `/api/projects/${key}/sprints` : null);
   const [zoom, setZoom] = useState<'week' | 'month' | 'quarter'>('month');
@@ -31,7 +31,6 @@ export default function TimelinePage({ params }: { params: Promise<{ key: string
     const max = Math.max(...rows.map((r) => r.end), Date.now() + 40 * DAY, ...(sprints || []).map((s) => (s.endDate ? +new Date(s.endDate) : 0))) + 7 * DAY;
     return { rows, min, max };
   }, [data, sprints]);
-  const setSel = (k: string | null) => { const p = new URLSearchParams(sp.toString()); k ? p.set('selected', k) : p.delete('selected'); router.replace(`${path}?${p}`, { scroll: false }); };
 
   if (!model) return <Skeleton className="h-[420px]" />;
   if (!model.rows.length) return <Card><EmptyState title="No epics yet" text="Create epics to see them plotted on the timeline." /></Card>;

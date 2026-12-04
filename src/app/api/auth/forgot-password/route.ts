@@ -5,18 +5,16 @@ import { User } from '@/server/models';
 import { hash, signSession } from '@/server/auth';
 import { sendResetCode, smtpConfigured, siteUrl } from '@/server/mail';
 import { maskEmail } from '@/server/otp';
+import { rateLimit } from '@/server/rateLimit';
 
 const schema = z.object({ email: z.string().trim().email('Enter a valid email') });
 const TTL = 10 * 60_000, COOLDOWN = 60_000;
-const hits = new Map<string, { n: number; t: number }>();
+const limit = rateLimit(10, 15 * 60_000, 'Too many requests. Please try again in a few minutes.');
 
 /** Step 1 of "forgot password": emails a 6-digit code to the account's address (rate-limited per IP, 60s resend cooldown). */
 export const POST = route(async (req) => {
   const { email } = schema.parse(await req.json());
-  const ip = req.headers.get('x-forwarded-for') || 'local';
-  const h = hits.get(ip); const fresh = h && Date.now() - h.t < 15 * 60_000;
-  if (fresh && h.n >= 10) throw new AppError(429, 'RATE_LIMIT', 'Too many requests. Please try again in a few minutes.');
-  hits.set(ip, { n: fresh ? h.n + 1 : 1, t: fresh ? h.t : Date.now() });
+  limit(req);
 
   const dev = process.env.NODE_ENV !== 'production';
   if (!smtpConfigured() && !dev) throw new AppError(503, 'MAIL_UNAVAILABLE', 'Password reset by email is not available right now. Contact your administrator.');

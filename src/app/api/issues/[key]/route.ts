@@ -1,9 +1,43 @@
 import { z } from 'zod';
+import { PRIORITIES } from '@/lib/priorities';
 import { route, AppError } from '@/server/api';
-import { Issue, Comment, Activity, Worklog, User, Project, Sprint } from '@/server/models';
+import mongoose from 'mongoose';
+import { Issue, Comment, Activity, Worklog, User, Project, Sprint, Team } from '@/server/models';
 import { loadIssue, applyIssueUpdate, requirePerm } from '@/server/domain';
 import { hydrate } from '@/server/query';
+import { dateText, labelList } from '@/server/validators';
 import { abilities, can } from '@/server/rbac';
+
+const ID_FIELDS = ['assigneeId', 'epicId', 'sprintId', 'teamId'] as const;
+const isId = (v: any) => v != null && v !== '' && mongoose.isValidObjectId(String(v));
+
+/** History stores ids for assignee / epic / sprint / team changes. Swap them for readable names (works for old entries too). */
+async function nameHistoryIds(activity: any[], knownUsers: any[]) {
+  const want: Record<(typeof ID_FIELDS)[number], Set<string>> = { assigneeId: new Set(), epicId: new Set(), sprintId: new Set(), teamId: new Set() };
+  for (const a of activity) for (const f of ID_FIELDS) for (const side of ['from', 'to'] as const) { const v = a.diff?.[f]?.[side]; if (isId(v)) want[f].add(String(v)); }
+  const [assignees, epics, sprints, teams] = await Promise.all([
+    want.assigneeId.size ? User.find({ _id: { $in: [...want.assigneeId] } }).select('name').lean<any[]>() : [],
+    want.epicId.size ? Issue.find({ _id: { $in: [...want.epicId] } }).select('key summary').lean<any[]>() : [],
+    want.sprintId.size ? Sprint.find({ _id: { $in: [...want.sprintId] } }).select('name').lean<any[]>() : [],
+    want.teamId.size ? Team.find({ _id: { $in: [...want.teamId] } }).select('name').lean<any[]>() : [],
+  ]);
+  const label: Record<(typeof ID_FIELDS)[number], Map<string, string>> = {
+    assigneeId: new Map([...knownUsers, ...assignees].map((x: any) => [String(x._id), x.name])),
+    epicId: new Map(epics.map((x: any) => [String(x._id), `${x.key} ${x.summary}`])),
+    sprintId: new Map(sprints.map((x: any) => [String(x._id), x.name])),
+    teamId: new Map(teams.map((x: any) => [String(x._id), x.name])),
+  };
+  return activity.map((a) => {
+    if (!a.diff) return a;
+    const diff = { ...a.diff };
+    for (const f of ID_FIELDS) {
+      if (!diff[f]) continue;
+      const name = (v: any) => (isId(v) ? label[f].get(String(v)) ?? '(removed)' : v);
+      diff[f] = { from: name(diff[f].from), to: name(diff[f].to) };
+    }
+    return { ...a, diff };
+  });
+}
 
 export const GET = route(async (_req, { user, params }) => {
   const { issue, project } = await loadIssue(user, params.key);
@@ -21,10 +55,11 @@ export const GET = route(async (_req, { user, params }) => {
   const u = (id: any) => users.find((x) => String(x._id) === String(id));
   const owns = String(issue.reporterId) === user.id;
   const ab = abilities(user, project);
+  const history = await nameHistoryIds(activity, users);
   return {
     issue: h, project: { _id: project._id, key: project.key, name: project.name, type: project.type, statuses: project.statuses, components: project.components, versions: project.versions },
     comments: comments.filter((c) => !c.internal || ab.role !== 'viewer').map((c) => ({ ...c, author: u(c.authorId), canDelete: can(user, 'comment.delete_any', project) || String(c.authorId) === user.id, canEdit: String(c.authorId) === user.id && can(user, 'comment.add', project) })),
-    activity: activity.map((a) => ({ ...a, actor: u(a.actorId) })),
+    activity: history.map((a) => ({ ...a, actor: u(a.actorId) })),
     worklogs: worklogs.map((w) => ({ ...w, user: u(w.userId) })),
     children: await hydrate(children), epic, sprint,
     watching: (issue.watchers || []).map(String).includes(user.id), watcherCount: (issue.watchers || []).length,
@@ -34,11 +69,11 @@ export const GET = route(async (_req, { user, params }) => {
 
 const patchSchema = z.object({
   summary: z.string().trim().min(3).max(200).optional(), description: z.string().max(20000).optional(),
-  status: z.string().optional(), resolution: z.string().optional(), priority: z.enum(['Highest', 'High', 'Medium', 'Low', 'Lowest']).optional(),
+  status: z.string().optional(), resolution: z.string().optional(), priority: z.enum(PRIORITIES).optional(),
   type: z.string().trim().min(1).max(40).optional(), assigneeId: z.string().nullable().optional(),
-  labels: z.array(z.string().max(40)).max(20).optional(), components: z.array(z.string()).optional(), fixVersion: z.string().optional(),
+  labels: labelList.optional(), components: z.array(z.string()).optional(), fixVersion: z.string().optional(),
   points: z.number().min(0).max(100).nullable().optional(), estimate: z.number().min(0).nullable().optional(),
-  dueDate: z.string().nullable().optional(), startDate: z.string().nullable().optional(), sprintId: z.string().nullable().optional(), epicId: z.string().nullable().optional(),
+  dueDate: dateText.nullable().optional(), startDate: dateText.nullable().optional(), sprintId: z.string().nullable().optional(), epicId: z.string().nullable().optional(),
   teamId: z.string().nullable().optional(),
   flagged: z.boolean().optional(), version: z.number().optional(),
   watch: z.boolean().optional(), vote: z.boolean().optional(),
@@ -69,8 +104,6 @@ export const PATCH = route(async (req, { user, params }) => {
   if ('startDate' in p) p.startDate = p.startDate ? new Date(p.startDate) : undefined;
   if (p.points === null) p.points = undefined;
   if (p.estimate === null) p.estimate = undefined;
-  if (p.sprintId) { const s = await Sprint.findOne({ _id: p.sprintId, projectId: project._id }).lean(); if (!s) throw new AppError(400, 'BAD_SPRINT', 'Sprint not found in this project'); }
-  if (p.epicId) { const e = await Issue.findOne({ _id: p.epicId, projectId: project._id, type: 'epic' }).lean(); if (!e) throw new AppError(400, 'BAD_EPIC', 'Epic not found'); }
   if (p.type === 'epic' && issue.parentId) throw new AppError(400, 'BAD_TYPE', 'A sub-task cannot be converted to an epic');
   return applyIssueUpdate(user, issue, project, p);
 });

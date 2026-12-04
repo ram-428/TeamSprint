@@ -1,7 +1,8 @@
 import { assertProjectSlot } from '@/server/plan';
 import { z } from 'zod';
+import { hexColor } from '@/server/validators';
 import { route, AppError, audit } from '@/server/api';
-import { Project, Issue, User, Org, Sprint } from '@/server/models';
+import { Project, Issue, User, Sprint } from '@/server/models';
 import { WORKFLOWS } from '@/server/domain';
 import { can, abilities } from '@/server/rbac';
 
@@ -34,7 +35,7 @@ const schema = z.object({
   key: z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/, 'Use 2–10 uppercase letters/numbers, starting with a letter'),
   type: z.enum(['scrum', 'kanban', 'business', 'service_desk']),
   description: z.string().max(500).optional(),
-  color: z.string().optional(), icon: z.string().optional(),
+  color: hexColor.optional(), icon: z.string().max(40).optional(),
   visibility: z.enum(['private', 'org']).default('org'),
   memberIds: z.array(z.string()).default([]),
 });

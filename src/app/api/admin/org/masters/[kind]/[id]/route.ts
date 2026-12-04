@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { route, AppError, audit, targetOrg } from '@/server/api';
 import { Issue, IssueTypeMaster, StatusMaster } from '@/server/models';
-import { kindOf, colorSchema, nameSchema } from '@/server/masters';
+import { kindOf, nameSchema } from '@/server/masters';
+import { hexColor } from '@/server/validators';
+import { exactText } from '@/lib/text';
 
-const patchSchema = z.object({ name: nameSchema.optional(), color: colorSchema.optional(), active: z.boolean().optional(), category: z.enum(['todo', 'inprogress', 'done']).optional() });
+const patchSchema = z.object({ name: nameSchema.optional(), color: hexColor.optional(), active: z.boolean().optional(), category: z.enum(['todo', 'inprogress', 'done']).optional() });
 
 /** Every project needs somewhere for new issues to start (todo) and somewhere for finished ones to land (done). */
 async function assertCategoryStillCovered(orgId: string, category: string, exceptId: string) {
@@ -19,7 +21,7 @@ export const PATCH = route(async (req, { user, params }) => {
     const t = await IssueTypeMaster.findOne({ orgId, key: params.id });
     if (!t) throw new AppError(404, 'NOT_FOUND', 'Issue type not found');
     if (b.active === false && t.system) throw new AppError(400, 'SYSTEM', `${t.name} is built in and cannot be disabled`);
-    if (b.name && b.name.toLowerCase() !== t.name.toLowerCase() && (await IssueTypeMaster.exists({ orgId, key: { $ne: t.key }, name: new RegExp(`^${b.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') })))
+    if (b.name && b.name.toLowerCase() !== t.name.toLowerCase() && (await IssueTypeMaster.exists({ orgId, key: { $ne: t.key }, name: exactText(b.name) })))
       throw new AppError(409, 'DUPLICATE', 'That name already exists', { name: 'Already exists' });
     if (b.name) t.name = b.name; if (b.color) t.color = b.color; if (b.active !== undefined) t.active = b.active;
     await t.save(); await audit({ ...user, orgId }, 'master.issue_type_updated', t.name, b);
@@ -27,7 +29,7 @@ export const PATCH = route(async (req, { user, params }) => {
   }
   const s = await StatusMaster.findOne({ orgId, id: params.id });
   if (!s) throw new AppError(404, 'NOT_FOUND', 'Status not found');
-  if (b.name && b.name.toLowerCase() !== s.name.toLowerCase() && (await StatusMaster.exists({ orgId, id: { $ne: s.id }, name: new RegExp(`^${b.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') })))
+  if (b.name && b.name.toLowerCase() !== s.name.toLowerCase() && (await StatusMaster.exists({ orgId, id: { $ne: s.id }, name: exactText(b.name) })))
     throw new AppError(409, 'DUPLICATE', 'That name already exists', { name: 'Already exists' });
   if (b.active === false && s.active) {
     const n = await Issue.countDocuments({ orgId, status: s.id, deletedAt: null });

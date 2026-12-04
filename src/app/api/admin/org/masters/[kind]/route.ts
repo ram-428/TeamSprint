@@ -2,7 +2,8 @@ import { z } from 'zod';
 import mongoose from 'mongoose';
 import { route, AppError, audit, targetOrg } from '@/server/api';
 import { Issue, IssueTypeMaster, StatusMaster } from '@/server/models';
-import { orgIssueTypes, orgStatuses, kindOf, slug, colorSchema, nameSchema } from '@/server/masters';
+import { orgIssueTypes, orgStatuses, kindOf, slug, nameSchema } from '@/server/masters';
+import { hexColor } from '@/server/validators';
 
 /** All entries (including inactive ones) with how many issues use each, for the admin screen. */
 export const GET = route(async (req, { user, params }) => {
@@ -16,7 +17,7 @@ export const GET = route(async (req, { user, params }) => {
   return (items as any[]).map((i) => ({ ...i, used: used.get(kind === 'types' ? i.key : i.id) ?? 0 }));
 });
 
-const createSchema = z.object({ name: nameSchema, color: colorSchema, category: z.enum(['todo', 'inprogress', 'done']).optional() });
+const createSchema = z.object({ name: nameSchema, color: hexColor, category: z.enum(['todo', 'inprogress', 'done']).optional() });
 
 export const POST = route(async (req, { user, params }) => {
   const orgId = targetOrg(user, req); const kind = kindOf(params.kind);

@@ -4,6 +4,7 @@ import { Check, ChevronDown, Plus, Search, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useApi } from '@/lib/api';
 import { Avatar, Dropdown, PriorityIcon, TypeIcon } from '@/components/ui';
+import { PRIORITIES } from '@/lib/priorities';
 
 /**
  * Jira-style "Basic" search: a row of field chips (Project, Assignee, Type, Status, Priority + "More filters").
@@ -21,7 +22,6 @@ type MultiKey = 'project' | 'assignee' | 'type' | 'status' | 'priority' | 'repor
 type DateKey = 'created' | 'updated' | 'resolved' | 'due';
 type Opt = { value: string; label: string; icon?: React.ReactNode };
 
-export const PRIORITIES = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];
 const RECENT: Opt[] = [{ value: '-1d', label: 'In the last 24 hours' }, { value: '-7d', label: 'In the last 1 week' }, { value: '-14d', label: 'In the last 2 weeks' }, { value: '-30d', label: 'In the last 30 days' }, { value: '-90d', label: 'In the last 90 days' }];
 const DUE: Opt[] = [{ value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Due today' }, { value: 'week', label: 'Due in the next 7 days' }, { value: 'month', label: 'Due in the next 30 days' }, { value: 'none', label: 'No due date' }];
 const STATE: Opt[] = [{ value: 'open', label: 'Open (not done)' }, { value: 'done', label: 'Done' }];

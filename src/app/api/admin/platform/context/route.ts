@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { NextResponse } from 'next/server';
 import { route, forbidden, AppError, audit, oid } from '@/server/api';
 import { Org } from '@/server/models';
-import { ORG_COOKIE } from '@/server/auth';
+import { cookieOptions, ORG_COOKIE } from '@/server/auth';
 
 const guard = (u: any) => { if (u.platformRole !== 'super_admin' || u.impersonatedBy) throw forbidden(); };
 
@@ -22,7 +22,7 @@ export const POST = route(async (req, { user }) => {
   const res = NextResponse.json({ ok: true, data: { orgId, name: org.name } });
   if (orgId === user.homeOrgId) res.cookies.set(ORG_COOKIE, '', { path: '/', maxAge: 0 });
   else {
-    res.cookies.set(ORG_COOKIE, orgId, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 86400 });
+    res.cookies.set(ORG_COOKIE, orgId, cookieOptions());
     await audit(user, 'platform.org_switch', org.name);
   }
   return res;

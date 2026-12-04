@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { audit, notFound, route } from '@/server/api';
+import { OBJECT_ID } from '@/lib/text';
 import { loadProject, requirePerm } from '@/server/domain';
 import { Team } from '@/server/models';
 
 const schema = z.object({
-  teamId: z.string().regex(/^[0-9a-f]{24}$/i),
+  teamId: z.string().regex(OBJECT_ID),
   linked: z.boolean(),
 });
 

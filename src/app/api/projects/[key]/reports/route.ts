@@ -4,14 +4,17 @@ import { loadProject } from '@/server/domain';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
+/** Only what the charts and summaries use (no descriptions, attachments, ...). */
+const FIELDS = 'key summary type status statusCategory priority points assigneeId teamId sprintId epicId createdAt resolvedAt dueDate';
+
 export const GET = route(async (_req, { user, params }) => {
   const p = await loadProject(user, params.key);
-  const issues = await Issue.find({ projectId: p._id, deletedAt: null }).lean<any[]>();
+  const issues = await Issue.find({ projectId: p._id, deletedAt: null }).select(FIELDS).lean<any[]>();
   const sprints = await Sprint.find({ projectId: p._id }).sort({ createdAt: 1 }).lean<any[]>();
 
   // Burndown for the active sprint (ideal vs actual, derived from resolvedAt)
   const active = sprints.find((s) => s.state === 'active') || [...sprints].reverse().find((s) => s.state === 'closed');
-  let burndown: any[] = [];
+  const burndown: any[] = [];
   if (active?.startDate && active?.endDate) {
     const si = issues.filter((i) => String(i.sprintId) === String(active._id) || (active.state === 'closed' && i.resolvedAt && i.resolvedAt >= active.startDate && i.resolvedAt <= active.completedAt));
     const total = si.reduce((a, i) => a + (i.points || 0), 0) || active.committed || 0;
