@@ -5,6 +5,7 @@ import { hash, temporaryPassword } from '@/server/auth';
 import { sendInviteMail, siteUrl } from '@/server/mail';
 import { assertSeat } from '@/server/plan';
 import { randomColor } from '@/lib/colors';
+import { isGlobalEmailConflict, migrateEmailIndex } from '@/server/migrate';
 import { assertEmailFree, NO_SECRETS } from '@/server/users';
 
 export const GET = route(async (req, { user }) => {
@@ -25,9 +26,18 @@ export const POST = route(async (req, { user }) => {
   const org = await Org.findById(orgId).lean<any>();
   if (!org) throw new AppError(404, 'NOT_FOUND', 'Organization not found');
   await assertSeat(orgId);
-  await assertEmailFree(d.email);
+  await assertEmailFree(d.email, undefined, { orgId });
   const tmp = temporaryPassword();
-  const u = await User.create({ ...d, passwordHash: await hash(tmp), orgId, color: randomColor() });
+  const email = d.email.trim().toLowerCase();
+  const doc = { ...d, email, passwordHash: await hash(tmp), orgId, color: randomColor() };
+  // The database used to allow an email only once. If that old index is still there, drop it and create the account in this organization.
+  let u;
+  try { u = await User.create({ ...doc }); }
+  catch (e) {
+    if (!isGlobalEmailConflict(e as { code?: number; message?: string })) throw e;
+    await migrateEmailIndex();
+    u = await User.create({ ...doc });
+  }
   await audit({ ...user, orgId }, 'org.member_invited', d.email, { role: d.role });
   const emailed = await sendInviteMail(d.email, d.name, tmp, user.name, org?.name, siteUrl(req));
   return { id: u._id, temporaryPassword: tmp, emailed };

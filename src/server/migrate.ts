@@ -1,4 +1,4 @@
-import { Automation, Issue, Project } from './models';
+import { Automation, Issue, Project, User } from './models';
 import { STATUSES } from '../lib/statuses';
 
 const TARGET_IDS = STATUSES.map((s) => s.id).join(',');
@@ -60,4 +60,38 @@ export async function ensureProjectStatuses(p: any): Promise<boolean> {
     p.statuses = STATUSES; p.wip = wip;
   }
   return true;
+}
+
+/** True when an index is the old "one email for the whole database" rule. */
+export const globalEmailIndex = (i: { name?: string; unique?: boolean; key?: Record<string, unknown> }) => {
+  if (!i?.unique) return false;
+  const fields = Object.keys(i.key || {});
+  return fields.length === 1 && fields[0] === 'email';
+};
+
+/** Duplicate-key error from that old index, not from the per-organization one. */
+export const isGlobalEmailConflict = (e: { code?: number; keyPattern?: Record<string, unknown>; keyValue?: Record<string, unknown>; message?: string }) => {
+  if (e?.code !== 11000) return false;
+  const pattern = e.keyPattern || e.keyValue || {};
+  if (Object.prototype.hasOwnProperty.call(pattern, 'orgId')) return false;
+  return globalEmailIndex({ unique: true, key: pattern }) || /index:\s*email_1\b/.test(String(e.message || ''));
+};
+
+/**
+ * Emails used to be unique across the whole system. They are now unique per organization (one account per organization),
+ * so drop the old global unique index and make sure the new ones exist. Safe to run on every start.
+ */
+export async function migrateEmailIndex(): Promise<boolean> {
+  const drop = async () => {
+    const idx = await User.listIndexes().catch(() => [] as any[]);
+    const old = idx.filter(globalEmailIndex);
+    for (const i of old) await User.collection.dropIndex(i.name).catch((e: { code?: number }) => { if (e?.code !== 27) throw e; });
+    return old.length;
+  };
+  const removed = await drop();
+  await User.createIndexes();
+  // createIndexes can rebuild email_1 if it was still declared; drop whatever is left.
+  const again = await drop();
+  if ((await User.listIndexes().catch(() => [] as any[])).some(globalEmailIndex)) throw new Error('Could not remove the global unique email index');
+  return removed + again > 0;
 }
