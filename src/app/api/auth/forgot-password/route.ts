@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { route, AppError } from '@/server/api';
 import { User } from '@/server/models';
 import { hash, signSession } from '@/server/auth';
-import { sendResetCode, smtpConfigured, siteUrl } from '@/server/mail';
+import { sendResetCode, mailConfigured, siteUrl } from '@/server/mail';
 import { maskEmail } from '@/server/otp';
 import { rateLimit } from '@/server/rateLimit';
 
@@ -17,7 +17,7 @@ export const POST = route(async (req) => {
   limit(req);
 
   const dev = process.env.NODE_ENV !== 'production';
-  if (!smtpConfigured() && !dev) throw new AppError(503, 'MAIL_UNAVAILABLE', 'Password reset by email is not available right now. Contact your administrator.');
+  if (!mailConfigured() && !dev) throw new AppError(503, 'MAIL_UNAVAILABLE', 'Password reset by email is not available right now. Contact your administrator.');
 
   // One email can have an account in several organizations; a single code resets all the active ones.
   const accounts = await User.find({ email: email.toLowerCase() });
@@ -33,7 +33,7 @@ export const POST = route(async (req) => {
     const otpHash = await hash(code);
     for (const x of active) { x.otpHash = otpHash; x.otpExpires = new Date(Date.now() + TTL); x.otpTries = 0; await x.save(); }
     if (dev) console.log(`[dev] password reset code for ${u.email}: ${code}`);
-    if (smtpConfigured()) {
+    if (mailConfigured()) {
       try { await sendResetCode(u.email, u.name || 'there', code, siteUrl(req)); }
       catch (e) { console.error('[mail] reset code failed', e); throw new AppError(502, 'MAIL_FAILED', 'Could not send the email. Try again shortly.'); }
     }

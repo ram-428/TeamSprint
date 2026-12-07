@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { route, AppError, logActivity } from '@/server/api';
 import { loadIssue, requirePerm } from '@/server/domain';
-import { cleanAttachments, destroyAsset } from '@/server/cloudinary';
+import { cleanAttachments, destroyAsset } from '@/server/storage';
 import { MAX_PER_ISSUE } from '@/lib/attachments';
 
-/** Attach files (already uploaded to Cloudinary by the browser) to an issue. */
+/** Attach files the browser already uploaded (Cloudinary locally, S3 on Vercel) to an issue. */
 export const POST = route(async (req, { user, params }) => {
   const { issue, project } = await loadIssue(user, params.key);
   requirePerm(user, 'issue.edit_any', project, String(issue.reporterId) === user.id);
@@ -28,7 +28,7 @@ export const DELETE = route(async (req, { user, params }) => {
   requirePerm(user, mine ? 'issue.edit_any' : 'issue.delete_any', project, String(issue.reporterId) === user.id);
   issue.attachments = (issue.attachments || []).filter((a: any) => a.id !== id) as any;
   await issue.save();
-  await destroyAsset(att.publicId, att.resourceType);
+  await destroyAsset(att.publicId, att.resourceType, att.url);
   await logActivity(user, issue, 'detached', { file: att.name });
   return { done: true };
 });

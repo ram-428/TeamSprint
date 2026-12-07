@@ -1,6 +1,29 @@
+import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import nodemailer, { type Transporter } from 'nodemailer';
 
 export const smtpConfigured = () => !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+
+const sesFrom = () => (process.env.MAIL_FROM || process.env.SES_FROM || '').trim();
+
+/** Production mail is Amazon SES. It needs a region, an IAM key that can call ses:SendEmail, and a verified From address. */
+export const sesConfigured = () => !!(process.env.AWS_REGION && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && sesFrom());
+
+/**
+ * Local runs (including `next start` on your machine) send with SMTP.
+ * Vercel production and preview send with Amazon SES: those functions cannot open an SMTP connection.
+ * Set MAIL_PROVIDER to `smtp` or `ses` to override. `sns` selects SES as well — Amazon SNS only
+ * emails people who subscribed to a topic, so it cannot deliver a reset code or an invite to one person.
+ */
+export function mailProvider(): 'smtp' | 'ses' {
+  const forced = (process.env.MAIL_PROVIDER || '').trim().toLowerCase();
+  if (forced === 'smtp') return 'smtp';
+  if (forced === 'ses' || forced === 'sns') return 'ses';
+  const vercel = process.env.VERCEL_ENV;
+  return vercel === 'production' || vercel === 'preview' ? 'ses' : 'smtp';
+}
+
+/** True when the provider for this process has the settings it needs. */
+export const mailConfigured = () => (mailProvider() === 'ses' ? sesConfigured() : smtpConfigured());
 
 let tx: Transporter | null = null;
 const transport = () => (tx ||= nodemailer.createTransport({
@@ -8,6 +31,12 @@ const transport = () => (tx ||= nodemailer.createTransport({
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
   // Fail fast instead of hanging the request (an invite that times out would leave the account created but the admin seeing an error).
   connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 12000,
+}));
+
+let ses: SESv2Client | null = null;
+const sesClient = () => (ses ||= new SESv2Client({
+  region: process.env.AWS_REGION,
+  credentials: { accessKeyId: process.env.AWS_ACCESS_KEY_ID || '', secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '' },
 }));
 
 /** The live site. Every email links here, so invitees always get a working link (also when the mail is sent from a local or preview run). */
@@ -24,15 +53,32 @@ export function siteUrl(_req?: Request): string {
 const FREE_MAIL = /@(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|aol|proton|protonmail)\./i;
 let warned = false;
 
+const bareEmail = (value: string) => (/<([^>]+)>/.exec(value)?.[1] || value).trim();
+
 export async function sendMail(to: string, subject: string, html: string, text: string) {
-  const from = process.env.MAIL_FROM || `Team Sprint <${process.env.SMTP_USER}>`;
+  const from = mailProvider() === 'ses' ? sesFrom() : (process.env.MAIL_FROM || `Team Sprint <${process.env.SMTP_USER}>`);
+  if (!from) throw new Error('MAIL_FROM is not set');
   if (!warned && FREE_MAIL.test(from)) {
     warned = true;
-    console.warn(`[mail] MAIL_FROM (${from}) is a free-mail address sent through a relay. Gmail, Yahoo and Outlook fail the DMARC check for this and put the mail in spam. Send from a domain you own and authenticate it in your mail provider (SPF + DKIM + DMARC).`);
+    console.warn(`[mail] MAIL_FROM (${from}) is a free-mail address. Gmail, Yahoo and Outlook fail the DMARC check for this and put the mail in spam. Send from a domain you own and authenticate it (SPF + DKIM + DMARC).`);
+  }
+  const replyTo = process.env.MAIL_REPLY_TO || from;
+  if (mailProvider() === 'ses') {
+    await sesClient().send(new SendEmailCommand({
+      FromEmailAddress: from,
+      Destination: { ToAddresses: [to] },
+      ReplyToAddresses: [bareEmail(replyTo)],
+      Content: {
+        Simple: {
+          Subject: { Data: subject, Charset: 'UTF-8' },
+          Body: { Html: { Data: html, Charset: 'UTF-8' }, Text: { Data: text, Charset: 'UTF-8' } },
+        },
+      },
+    }));
+    return;
   }
   await transport().sendMail({
-    from, to, subject, html, text,
-    replyTo: process.env.MAIL_REPLY_TO || from,
+    from, to, subject, html, text, replyTo,
     // Marks it as an automatic, one-to-one system message (not marketing) so auto-replies and vacation notices are not triggered.
     headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'OOF, AutoReply' },
   });
@@ -59,7 +105,7 @@ export const sendResetCode = (to: string, name: string, code: string, baseUrl: s
 
 /** Emails a new member their one-time temporary password. Never throws; returns whether it was sent. */
 export async function sendInviteMail(to: string, name: string, tmp: string, invitedBy: string, orgName: string | undefined, baseUrl: string): Promise<boolean> {
-  if (!smtpConfigured()) return false;
+  if (!mailConfigured()) return false;
   const url = `${baseUrl}/login`;
   const where = orgName ? ` (${esc(orgName)})` : '';
   try {

@@ -9,7 +9,9 @@ vi.mock('next/headers', () => ({ cookies: async () => ({ get: (k: string) => (ja
 process.env.MONGODB_URI = inject('mongoUri');
 process.env.MONGODB_DB = 'test-' + randomUUID().slice(0, 8); // every test file gets its own database
 process.env.JWT_SECRET = 'unit-test-secret-unit-test-secret-32';
-for (const k of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS']) delete process.env[k];
+process.env.MAIL_PROVIDER = 'smtp';
+process.env.STORAGE_PROVIDER = 'cloudinary';
+for (const k of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']) delete process.env[k];
 
 const { connectDB } = await import('@/server/db');
 const { Org, Project, Sprint, User } = await import('@/server/models');

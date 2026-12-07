@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { connectDB, closeDB } from '../src/server/db';
 import { User, Org, Team, Project, Issue, Comment, Worklog, Sprint, Activity, Notification, Audit, Goal, SavedFilter, Automation } from '../src/server/models';
 import { WORKFLOWS } from '../src/server/domain';
+import { ensureAccessMasters } from '../src/server/access';
 
 // deterministic RNG so reseeds are reproducible
 let seedN = 20260101;
@@ -35,7 +36,7 @@ async function main() {
   const mk = (name: string, email: string, org: any, role: string, title: string, hash: string, i: number, extra: any = {}) =>
     ({ name, email, orgId: org?._id, role, title, passwordHash: hash, color: COLORS[i % COLORS.length], lastLoginAt: ago(rnd() * 3), createdAt: ago(100 - i), ...extra });
 
-  const sa = await User.create(mk('System Admin', 'netkathirtestmail@gmail.com', null, 'member', 'Platform Owner', pw.super, 0, { platformRole: 'super_admin' }));
+  const sa = await User.create(mk('System Admin', 'admin@netkathir.com', null, 'member', 'Platform Owner', pw.super, 0, { platformRole: 'super_admin' }));
   const U: Record<string, any> = {};
   const defs: [string, string, string, string, string][] = [
     ['admin', 'Alex Morgan', 'admin@acme.dev', 'org_admin', 'Head of Engineering'],
@@ -60,6 +61,9 @@ async function main() {
   for (const [i, d] of defs.entries()) U[d[0]] = await User.create(mk(d[1], d[2], acme, d[3], d[4], d[0] === 'admin' ? pw.admin : pw.demo, i + 1));
   const gx = await User.create(mk('Gina Globex', 'admin@globex.dev', globex, 'org_admin', 'CTO', pw.admin, 30));
   const gx2 = await User.create(mk('Hank Globex', 'hank@globex.dev', globex, 'member', 'Developer', pw.demo, 31));
+
+  // Administrator, Developer, Tester, Reporter, Viewer — plus the default permission scheme.
+  await Promise.all([ensureAccessMasters(acme._id), ensureAccessMasters(globex._id)]);
 
   const teams = [
     { name: 'Platform', color: '#7c5cff', leadId: U.priya._id, memberIds: [U.priya, U.sara, U.kiran, U.noah].map((u) => u._id) },
@@ -345,7 +349,7 @@ async function main() {
   console.log('\n✔ Seed complete', counts);
   console.log('\n  Credentials');
   console.log('  ─────────────────────────────────────────────────────────────');
-  console.log('  System Admin  netkathirtestmail@gmail.com  (email code required)');
+  console.log('  System Admin  admin@netkathir.com  (email code required)');
   await closeDB();
   process.exit(0);
 }

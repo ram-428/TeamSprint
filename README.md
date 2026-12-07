@@ -17,4 +17,4 @@ The seed script refuses to reset any database whose name contains "ssd" or "temp
 ## Demo logins
 | Role | Email | Password |
 |---|---|---|
-| System Admin | netkathirtestmail@gmail.com | Systemadmin@321 (+ emailed login code) |
+| System Admin | admin@netkathir.com | Systemadmin@321 (+ emailed login code) |
