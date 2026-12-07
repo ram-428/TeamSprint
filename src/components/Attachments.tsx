@@ -7,12 +7,14 @@ import { api, errMsg, toast } from '@/lib/api';
 import { ALLOWED_EXT, IMAGE_EXT, VIDEO_EXT, DOC_EXT, MAX_PER_ISSUE, checkFile, extOf, fmtBytes, kindOfExt, type Attachment } from '@/lib/attachments';
 
 /* ───────── helpers ───────── */
+const cloudinaryHost = (url: string) => { try { return new URL(url).hostname === 'res.cloudinary.com'; } catch { return false; } };
 export const thumbUrl = (a: Attachment, px = 200) => {
-  if (a.kind === 'image') return a.url.replace('/upload/', `/upload/c_fill,w_${px},h_${px},f_auto,q_auto/`);
-  if (a.kind === 'video') return a.url.replace('/upload/', `/upload/c_fill,w_${px},h_${px},so_0/`).replace(/\.[a-z0-9]+$/i, '.jpg');
+  if (a.kind === 'image') return cloudinaryHost(a.url) ? a.url.replace('/upload/', `/upload/c_fill,w_${px},h_${px},f_auto,q_auto/`) : a.url;
+  if (a.kind === 'video' && cloudinaryHost(a.url)) return a.url.replace('/upload/', `/upload/c_fill,w_${px},h_${px},so_0/`).replace(/\.[a-z0-9]+$/i, '.jpg');
   return '';
 };
-export const downloadUrl = (a: Attachment) => a.url.replace('/upload/', '/upload/fl_attachment/');
+export const downloadUrl = (a: Attachment) => cloudinaryHost(a.url) ? a.url.replace('/upload/', '/upload/fl_attachment/') : a.url;
+const previewUrl = (url: string) => cloudinaryHost(url) ? url.replace('/upload/', '/upload/f_auto,q_auto/') : url;
 function DocIcon({ ext, size = 22 }: { ext?: string; size?: number }) {
   const e = (ext || '').toLowerCase();
   const I = e === 'pdf' || e === 'doc' || e === 'docx' || e === 'txt' ? FileText : e === 'xls' || e === 'xlsx' || e === 'csv' ? FileSpreadsheet : e === 'ppt' || e === 'pptx' ? Presentation : e === 'zip' ? FileArchive : FileIcon;
@@ -20,10 +22,26 @@ function DocIcon({ ext, size = 22 }: { ext?: string; size?: number }) {
 }
 const DOC_COLORS: Record<string, string> = { pdf: '#ef4444', doc: '#3b82f6', docx: '#3b82f6', xls: '#16a34a', xlsx: '#16a34a', csv: '#16a34a', ppt: '#f97316', pptx: '#f97316', zip: '#a855f7', txt: '#64748b' };
 
-/** Uploads one file straight to Cloudinary using a server-made signature; reports progress. */
+type UploadTicket =
+  | { provider?: 'cloudinary'; endpoint: string; apiKey: string; params: Record<string, string | number>; signature: string }
+  | { provider: 's3'; uploadUrl: string; headers: Record<string, string>; publicUrl: string; publicId: string; resourceType: string };
+
+/** Uploads one file straight to Cloudinary (local) or S3 (Vercel) and reports progress. */
 export async function uploadAttachment(file: File, onProgress: (pct: number) => void): Promise<Attachment> {
   const why = checkFile(file.name, file.size); if (why) throw new Error(why);
-  const sig = await api<{ endpoint: string; apiKey: string; params: Record<string, string | number>; signature: string }>('/api/attachments/sign', { body: { name: file.name, size: file.size } });
+  const sig = await api<UploadTicket>('/api/attachments/sign', { body: { name: file.name, size: file.size } });
+  if (sig.provider === 's3') {
+    await new Promise<void>((ok, no) => {
+      const x = new XMLHttpRequest(); x.open('PUT', sig.uploadUrl);
+      for (const [k, v] of Object.entries(sig.headers)) x.setRequestHeader(k, v);
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+      x.onload = () => (x.status >= 200 && x.status < 300 ? ok() : no(new Error('Upload failed')));
+      x.onerror = () => no(new Error('Network error while uploading'));
+      x.send(file);
+    });
+    const ext = extOf(file.name);
+    return { id: sig.publicId, name: file.name, url: sig.publicUrl, publicId: sig.publicId, resourceType: sig.resourceType, kind: kindOfExt(ext) || 'document', format: ext, bytes: file.size };
+  }
   const fd = new FormData();
   fd.set('file', file); fd.set('api_key', sig.apiKey); fd.set('signature', sig.signature);
   for (const [k, v] of Object.entries(sig.params)) fd.set(k, String(v));
@@ -115,6 +133,15 @@ export function AttachmentPicker({ files, onUploaded, onRemove, disabled, max = 
   );
 }
 
+function Tile({ a }: { a: Attachment }) {
+  const src = thumbUrl(a, 192);
+  if (!src) return <span className="block h-full w-full bg-black/40" />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={a.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+  );
+}
+
 function Thumb({ a, size }: { a: Attachment; size: number }) {
   const t = thumbUrl(a, size * 2);
   if (t) return (
@@ -139,8 +166,7 @@ export function AttachmentGallery({ items, canDelete, onDelete, compact }: { ite
           {media.map((a) => (
             <button key={a.id} type="button" title={a.name} aria-label={`Open ${a.name}`} onClick={() => setView(a)}
               className="group relative h-16 w-24 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={thumbUrl(a, 192)} alt={a.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+              <Tile a={a} />
               {a.kind === 'video' && <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={16} fill="currentColor" /></span>}
             </button>
           ))}
@@ -161,8 +187,7 @@ export function AttachmentGallery({ items, canDelete, onDelete, compact }: { ite
           {media.map((a) => (
             <div key={a.id} className="group relative h-16 w-24 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-2)]">
               <button type="button" title={a.name} className="relative block h-full w-full" onClick={() => setView(a)} aria-label={`Open ${a.name}`}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={thumbUrl(a, 192)} alt={a.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                <Tile a={a} />
                 {a.kind === 'video' && <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={16} fill="currentColor" /></span>}
               </button>
               {canDelete && <button type="button" aria-label={`Delete ${a.name}`} title="Delete" className="absolute right-1 top-1 rounded-md bg-black/55 p-1 text-white opacity-0 transition-opacity hover:bg-danger focus:opacity-100 group-hover:opacity-100" onClick={() => onDelete?.(a)}><Trash2 size={12} /></button>}
@@ -191,7 +216,7 @@ export function AttachmentGallery({ items, canDelete, onDelete, compact }: { ite
               {view.kind === 'video'
                 ? <video src={view.url} controls autoPlay className="max-h-[82vh] max-w-full rounded-xl bg-black" />
                 // eslint-disable-next-line @next/next/no-img-element
-                : <img src={view.url.replace('/upload/', '/upload/f_auto,q_auto/')} alt={view.name} className="max-h-[82vh] max-w-full rounded-xl object-contain" />}
+                : <img src={previewUrl(view.url)} alt={view.name} className="max-h-[82vh] max-w-full rounded-xl object-contain" />}
               <div className="mt-3 flex items-center justify-between gap-3 text-sm text-white/80"><span className="truncate">{view.name} · {fmtBytes(view.bytes)}</span>
                 <a className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25" href={downloadUrl(view)} download={view.name}><Download size={14} /> Download</a></div>
             </div>

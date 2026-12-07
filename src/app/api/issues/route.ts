@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PRIORITIES } from '@/lib/priorities';
 import { route, AppError } from '@/server/api';
-import { cleanAttachments } from '@/server/cloudinary';
+import { cleanAttachments } from '@/server/storage';
 import { Issue } from '@/server/models';
 import { loadProject, createIssue } from '@/server/domain';
 import { hydrate, runOql, visibleProjectIds } from '@/server/query';

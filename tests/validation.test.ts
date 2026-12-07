@@ -66,6 +66,40 @@ describe('automation rule', () => {
   it('the field must be priority, status or type', () => expect(ok(S, { conditionField: 'summary', conditionValue: 'x', actionType: 'assign_lead' })).toBe(false));
 });
 
+describe('file storage', () => {
+  const keep = ['S3_BUCKET', 'AWS_REGION', 'S3_PUBLIC_URL', 'VERCEL_ENV', 'STORAGE_PROVIDER'] as const;
+  const saved = Object.fromEntries(keep.map((k) => [k, process.env[k]]));
+  const restore = () => { for (const k of keep) { const v = saved[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
+
+  it('uses Cloudinary on a machine and S3 on Vercel', async () => {
+    const { storageProvider } = await import('../src/server/storage');
+    try {
+      delete process.env.STORAGE_PROVIDER; delete process.env.VERCEL_ENV;
+      expect(storageProvider()).toBe('cloudinary');
+      process.env.VERCEL_ENV = 'production';
+      expect(storageProvider()).toBe('s3');
+      process.env.STORAGE_PROVIDER = 'cloudinary';
+      expect(storageProvider()).toBe('cloudinary');
+    } finally { restore(); }
+  });
+
+  it('accepts an S3 file only from this organization folder', async () => {
+    process.env.S3_BUCKET = 'team-sprint-files';
+    process.env.AWS_REGION = 'us-east-1';
+    delete process.env.S3_PUBLIC_URL;
+    try {
+      const { cleanAttachments, s3ObjectUrl } = await import('../src/server/s3');
+      const org = 'a'.repeat(24);
+      const key = `team-sprint/issues/${org}/11111111-1111-1111-1111-111111111111.png`;
+      const file = { name: 'photo.png', url: s3ObjectUrl(key), publicId: key, resourceType: 'image', format: 'png', bytes: 100 };
+      expect(cleanAttachments([file], org, 'user')[0]).toMatchObject({ publicId: key, kind: 'image', url: file.url });
+      expect(() => cleanAttachments([{ ...file, url: 'https://evil.example/photo.png' }], org, 'user')).toThrow(/BAD_ATTACHMENT/);
+      const other = `team-sprint/issues/${'b'.repeat(24)}/11111111-1111-1111-1111-111111111111.png`;
+      expect(() => cleanAttachments([{ ...file, publicId: other, url: s3ObjectUrl(other) }], org, 'user')).toThrow(/BAD_ATTACHMENT/);
+    } finally { restore(); }
+  });
+});
+
 describe('attachments', () => {
   it('accepts supported types within the size limit', () => {
     expect(checkFile('photo.PNG', 1024)).toBeNull();

@@ -4,12 +4,18 @@ import { ACCESS_TTL_MS, compile, getOrgAccess, invalidateAccess, setOrgAccess } 
 
 const dupOk = (e: any) => { if (e?.code !== 11000 && !e?.writeErrors?.every?.((w: any) => w.code === 11000)) throw e; };
 
-/** Creates the built-in roles and a "Default permission scheme" (the original rules) for an org that has none. */
+/** Creates any missing built-in roles and a "Default permission scheme" (the original rules) for an org. */
 export async function ensureAccessMasters(orgId: any) {
-  const [r, s] = await Promise.all([ProjectRoleMaster.exists({ orgId }), PermissionScheme.exists({ orgId })]);
+  const keys = DEFAULT_ROLES.map((d) => d.key);
+  const [have, scheme] = await Promise.all([
+    ProjectRoleMaster.find({ orgId, key: { $in: keys } }).select('key').lean<{ key: string }[]>(),
+    PermissionScheme.exists({ orgId }),
+  ]);
+  const present = new Set(have.map((x) => x.key));
+  const missing = DEFAULT_ROLES.map((d, order) => ({ d, order })).filter(({ d }) => !present.has(d.key));
   const ops: Promise<unknown>[] = [];
-  if (!r) ops.push(ProjectRoleMaster.bulkWrite(DEFAULT_ROLES.map((d, order) => ({ updateOne: { filter: { orgId, key: d.key }, update: { $setOnInsert: { ...d, order } }, upsert: true } }))).catch(dupOk));
-  if (!s) ops.push(PermissionScheme.updateOne({ orgId, isDefault: true }, { $setOnInsert: { name: 'Default permission scheme', description: 'Used by every project that has no scheme of its own', grants: DEFAULT_GRANTS } }, { upsert: true }));
+  if (missing.length) ops.push(ProjectRoleMaster.bulkWrite(missing.map(({ d, order }) => ({ updateOne: { filter: { orgId, key: d.key }, update: { $setOnInsert: { ...d, order } }, upsert: true } }))).catch(dupOk));
+  if (!scheme) ops.push(PermissionScheme.updateOne({ orgId, isDefault: true }, { $setOnInsert: { name: 'Default permission scheme', description: 'Used by every project that has no scheme of its own', grants: DEFAULT_GRANTS } }, { upsert: true }));
   await Promise.all(ops);
 }
 

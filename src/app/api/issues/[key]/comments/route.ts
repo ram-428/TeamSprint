@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { route, notify, logActivity, AppError } from '@/server/api';
 import { Comment, User } from '@/server/models';
 import { loadIssue, requirePerm } from '@/server/domain';
-import { cleanAttachments, destroyAsset } from '@/server/cloudinary';
+import { cleanAttachments, destroyAsset } from '@/server/storage';
 import { can } from '@/server/rbac';
 import { MAX_PER_COMMENT } from '@/lib/attachments';
 import type { AuthUser } from '@/server/auth';
@@ -68,7 +68,7 @@ export const PATCH = route(async (req, { user, params }) => {
   const mentions = await mentionsIn(user, b.body);
   c.body = b.body; c.mentions = mentions as any; c.attachments = [...kept.map((a: any) => (a.toObject ? a.toObject() : a)), ...added] as any; c.editedAt = new Date();
   await c.save();
-  await Promise.all(removed.map((a: any) => destroyAsset(a.publicId, a.resourceType)));
+  await Promise.all(removed.map((a: any) => destroyAsset(a.publicId, a.resourceType, a.url)));
   await notify(mentions.filter((m) => !before.has(m)), user.id, 'mention', `${user.name} mentioned you on ${issue.key}`, issue.key);
   return c;
 });
@@ -79,6 +79,6 @@ export const DELETE = route(async (req, { user, params }) => {
   if (String(c.authorId) !== user.id && !can(user, 'comment.delete_any', project)) throw new AppError(403, 'FORBIDDEN', 'You can only delete your own comments');
   const files = c.attachments || [];
   await c.deleteOne();
-  await Promise.all(files.map((a: any) => destroyAsset(a.publicId, a.resourceType)));
+  await Promise.all(files.map((a: any) => destroyAsset(a.publicId, a.resourceType, a.url)));
   return { done: true };
 });
